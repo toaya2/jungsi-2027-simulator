@@ -1335,7 +1335,7 @@
             </td>
             <td class="right num">
               <div class="margin-val ${vm.marginClass}" title="적정선 등수가 내 등수 대비 ${vm.pctRelShort} 위치 (${vm.pctRangeText} · ${vm.pctMarginText})">${vm.pctRelShort}</div>
-              <div class="margin-sub">${vm.pctRangeText}</div>
+              <div class="margin-sub">내 누백 ${d.myPct.toFixed(2)}%</div>
             </td>
             <td class="right num quota-cell">
               <div><span class="quota-real">정원 ${escapeHtml(d.quotaText)}</span></div>
@@ -1390,7 +1390,7 @@
               </div>
 
               <div class="mob-card-foot">
-                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · ${fmtInt(d.rank)}등 · ${vm.pctRangeText}</span>
+                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · ${fmtInt(d.rank)}등 · 내 누백 ${d.myPct.toFixed(2)}%</span>
                 ${renderPortfolioBtnHtml(d, vm, "mob-add-btn")}
               </div>
             </article>
