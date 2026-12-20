@@ -1337,7 +1337,7 @@
             </td>
             <td class="right num quota-cell">
               <div><span class="quota-real">정원 ${escapeHtml(d.quotaText)}</span></div>
-              <div class="rank-sub">전국 ${vm.rankRatioText}</div>
+              <div class="rank-sub">${vm.rankRatioText}</div>
             </td>
             <td class="center">${renderPortfolioBtnHtml(d, vm)}</td>
           </tr>
@@ -1388,7 +1388,7 @@
               </div>
 
               <div class="mob-card-foot">
-                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · 전국 ${fmtInt(d.rank)}등 · ${vm.pctRangeText}</span>
+                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · ${fmtInt(d.rank)}등 · ${vm.pctRangeText}</span>
                 ${renderPortfolioBtnHtml(d, vm, "mob-add-btn")}
               </div>
             </article>
