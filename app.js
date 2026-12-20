@@ -979,7 +979,18 @@
     const checkList = document.getElementById("strategyCheckpointList");
     if (!guideGrid || !checkList) return;
 
-    const byGroup = (g) => ADMISSION_DATA.filter((d) => d.group === g);
+    // 군별 핵심 지원 전략에서는 [교과] 전형 학과 제외 (프리셋과 동일 기준)
+    const strategyPool = ADMISSION_DATA.filter((d) => !d.isGyogwa);
+    const gyogwaExcludedCnt = ADMISSION_DATA.length - strategyPool.length;
+    const descEl = document.getElementById("strategyDesc");
+    if (descEl) {
+      descEl.innerHTML =
+        `일반전형 <strong class="num">${fmtInt(strategyPool.length)}</strong>개 모집단위` +
+        (gyogwaExcludedCnt > 0 ? ` (<code>[교과]</code> 전형 ${fmtInt(gyogwaExcludedCnt)}개 제외)` : "") +
+        `를 바탕으로 실시간 집계된 가·나·다군 운용 가이드입니다.`;
+    }
+
+    const byGroup = (g) => strategyPool.filter((d) => d.group === g);
     const fmtTopSample = (list, limit = 3) =>
       list
         .slice()
@@ -1101,8 +1112,8 @@
       btn.addEventListener("click", () => openDetailModal(btn.dataset.openModal));
     });
 
-    const smallQuotaList = ADMISSION_DATA.filter((d) => d.group !== "수시이월" && d.quota > 0 && d.quota <= 7);
-    const openMajorList = ADMISSION_DATA.filter((d) => /통합선발|자유전공|인터칼리지/.test(d.major));
+    const smallQuotaList = strategyPool.filter((d) => d.group !== "수시이월" && d.quota > 0 && d.quota <= 7);
+    const openMajorList = strategyPool.filter((d) => /통합선발|자유전공|인터칼리지/.test(d.major));
 
     checkList.innerHTML = `
       <div class="checkpoint-item">
