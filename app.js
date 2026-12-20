@@ -3380,7 +3380,7 @@
         updateUploadedSourceBadge(null);
         applyPreset("plan-a");
         refreshAllForDataset(true);
-        showToast("기본 2026.12.11 분석표 데이터(6개교)로 복원했습니다.");
+        showToast(`기본 ${DEFAULT_DATA_META.snapshotLabel} 분석표 데이터(6개교)로 복원했습니다.`);
       });
     }
   }
