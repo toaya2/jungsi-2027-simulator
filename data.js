@@ -635,11 +635,91 @@ let DATA_VALIDATION_REPORT = _builtAdmission.report;
 // 제외 학과 참고 목록 (소신점수 미만 · 결격) — 추정 합격확률 높은 순
 let EXCLUDED_DATA = buildExcludedData(typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS);
 
+const DEFAULT_UNIVERSITY_ORDER = ["고려대", "서강대", "성균관대", "한양대", "중앙대", "이화여대"];
+const KNOWN_UNIV_PRIORITY = [
+  "서울대", "연세대", "고려대", "서강대", "성균관대", "한양대",
+  "중앙대", "경희대", "한국외대", "서울시립대", "이화여대",
+  "건국대", "동국대", "홍익대", "숙명여대", "국민대", "숭실대", "세종대", "단국대",
+  "아주대", "인하대", "부산대", "경북대", "전남대", "충남대", "서울교대", "경인교대"
+];
+
+let UNIVERSITY_ORDER = DEFAULT_UNIVERSITY_ORDER.slice();
+let ALL_ADMIT_POOL = RAW_ADMISSION_RECORDS.slice();
+let ALL_EXCLUDED_POOL = (typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS).slice();
+let IS_FULL_POOL_UPLOADED = false;
+
 // 빠른 O(1) 조회용 ID 맵
 let ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
 
+function getAvailableUniversities() {
+  const map = new Map();
+  const touch = (r) => {
+    const key = r.shortUniv;
+    if (!key) return null;
+    if (!map.has(key)) {
+      map.set(key, { shortUniv: key, univ: r.univ || key, safe: 0, fit: 0, bold: 0, excluded: 0, totalAdmit: 0 });
+    }
+    return map.get(key);
+  };
+  ALL_ADMIT_POOL.forEach((r) => {
+    const it = touch(r);
+    if (!it) return;
+    if (r.status === "적정점수 이상") it.safe++;
+    else if (r.status === "예상점수 이상") it.fit++;
+    else if (r.status === "소신점수 이상") it.bold++;
+    it.totalAdmit++;
+  });
+  ALL_EXCLUDED_POOL.forEach((r) => {
+    const it = touch(r);
+    if (it) it.excluded++;
+  });
+
+  const prio = (u) => {
+    const idx = KNOWN_UNIV_PRIORITY.indexOf(u);
+    return idx >= 0 ? idx : 9999;
+  };
+  return Array.from(map.values()).sort(
+    (a, b) => prio(a.shortUniv) - prio(b.shortUniv) || a.shortUniv.localeCompare(b.shortUniv, "ko")
+  );
+}
+
+function setTargetUniversities(shortUnivList) {
+  const avail = getAvailableUniversities();
+  const availSet = new Set(avail.map((u) => u.shortUniv));
+  const wanted = Array.isArray(shortUnivList)
+    ? shortUnivList.filter((u, i, arr) => availSet.has(u) && arr.indexOf(u) === i)
+    : [];
+
+  let selected = wanted;
+  if (selected.length === 0) {
+    const viable = avail.filter((u) => u.totalAdmit > 0);
+    selected = (viable.length ? viable : avail).slice(0, 6).map((u) => u.shortUniv);
+  }
+  const selectedSet = new Set(selected);
+  UNIVERSITY_ORDER = avail.filter((u) => selectedSet.has(u.shortUniv)).map((u) => u.shortUniv);
+
+  const filteredAdmit = ALL_ADMIT_POOL.filter((r) => selectedSet.has(r.shortUniv));
+  const filteredExcl = ALL_EXCLUDED_POOL.filter((r) => selectedSet.has(r.shortUniv));
+
+  _builtAdmission = buildValidatedAdmissionData(filteredAdmit);
+  ADMISSION_DATA = _builtAdmission.data;
+  DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
+  DATA_VALIDATION_REPORT = _builtAdmission.report;
+  EXCLUDED_DATA = buildExcludedData(filteredExcl);
+  ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
+  return DATA_VALIDATION_REPORT;
+}
+
 // 런타임 데이터 교체 (브라우저 내 .xlsb 업로드용) 및 기본 스냅샷 복원
-function applyRuntimeDataset({ admitRecords, excludedRecords, snapshotDate, snapshotLabel, totalApplicants }) {
+function applyRuntimeDataset({
+  admitRecords,
+  excludedRecords,
+  snapshotDate,
+  snapshotLabel,
+  totalApplicants,
+  selectedUnivs,
+  isFullPool
+}) {
   Object.assign(DATA_META, DEFAULT_DATA_META, {
     snapshotDate: snapshotDate || DEFAULT_DATA_META.snapshotDate,
     snapshotLabel: snapshotLabel || DEFAULT_DATA_META.snapshotLabel,
@@ -648,24 +728,25 @@ function applyRuntimeDataset({ admitRecords, excludedRecords, snapshotDate, snap
         ? totalApplicants
         : DEFAULT_DATA_META.totalApplicants
   });
-  _builtAdmission = buildValidatedAdmissionData(admitRecords);
-  ADMISSION_DATA = _builtAdmission.data;
-  DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
-  DATA_VALIDATION_REPORT = _builtAdmission.report;
-  EXCLUDED_DATA = buildExcludedData(excludedRecords);
-  ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
-  return DATA_VALIDATION_REPORT;
+  ALL_ADMIT_POOL = Array.isArray(admitRecords) ? admitRecords.slice() : [];
+  ALL_EXCLUDED_POOL = Array.isArray(excludedRecords) ? excludedRecords.slice() : [];
+  IS_FULL_POOL_UPLOADED = Boolean(isFullPool);
+
+  let nextSelected = Array.isArray(selectedUnivs) && selectedUnivs.length ? selectedUnivs : null;
+  if (!nextSelected) {
+    const availSet = new Set(getAvailableUniversities().filter((u) => u.totalAdmit > 0).map((u) => u.shortUniv));
+    const defaultsPresent = DEFAULT_UNIVERSITY_ORDER.filter((u) => availSet.has(u));
+    nextSelected = defaultsPresent.length > 0 ? defaultsPresent : null;
+  }
+  return setTargetUniversities(nextSelected);
 }
 
 function resetRuntimeDataset() {
   Object.assign(DATA_META, DEFAULT_DATA_META);
-  _builtAdmission = buildValidatedAdmissionData(RAW_ADMISSION_RECORDS);
-  ADMISSION_DATA = _builtAdmission.data;
-  DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
-  DATA_VALIDATION_REPORT = _builtAdmission.report;
-  EXCLUDED_DATA = buildExcludedData(typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS);
-  ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
-  return DATA_VALIDATION_REPORT;
+  ALL_ADMIT_POOL = RAW_ADMISSION_RECORDS.slice();
+  ALL_EXCLUDED_POOL = (typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS).slice();
+  IS_FULL_POOL_UPLOADED = false;
+  return setTargetUniversities(DEFAULT_UNIVERSITY_ORDER);
 }
 
 // 추천 원서접수 포트폴리오 프리셋 (안정적 ID 직접 참조) · [교과] 전형 학과는 넣지 않음
@@ -717,7 +798,7 @@ PRESET_PLANS.forEach((plan) => {
   });
 });
 
-const UNIVERSITY_ORDER = ["고려대", "서강대", "성균관대", "한양대", "중앙대", "이화여대"];
+// (UNIVERSITY_ORDER는 상단에서 동적 관리)
 
 // =========================================================================
 // 2026 수능 후 정시 일정 & To-Do 플래너 기본 데이터

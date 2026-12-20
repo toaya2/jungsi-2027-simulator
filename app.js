@@ -5,6 +5,7 @@
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
   const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v5";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
+  const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
   const MAX_SAVED_COMBOS = 8;
   const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
   const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
@@ -408,14 +409,73 @@
       .join("");
   }
 
+  function getActivePresets() {
+    const allDefaultsValid = PRESET_PLANS.every((p) =>
+      ["가", "나", "다"].every((g) => !p.slotIds[g] || ADMISSION_BY_ID.has(p.slotIds[g]))
+    );
+    if (allDefaultsValid) return PRESET_PLANS;
+
+    const pool = ADMISSION_DATA.filter((d) => !d.isGyogwa && ["가", "나", "다"].includes(d.group));
+    const pickBest = (group, tiers, sorter) => {
+      for (const tier of tiers) {
+        const cands = pool.filter((d) => d.group === group && d.tier === tier).sort(sorter);
+        if (cands.length) return cands[0].id;
+      }
+      const any = pool.filter((d) => d.group === group).sort(sorter);
+      return any.length ? any[0].id : null;
+    };
+    const bySafeQuota = (a, b) => b.pctMarginRel - a.pctMarginRel || b.quota - a.quota;
+    const byProbDesc = (a, b) => (b.passProb ?? -1) - (a.passProb ?? -1) || b.quota - a.quota;
+    const byUpperReach = (a, b) => (b.passProb ?? -1) - (a.passProb ?? -1) || a.myPct - b.myPct;
+
+    const built = [
+      {
+        id: "auto-safe",
+        code: "플랜 A",
+        title: "안정 중심 조합 (선택 대학 기준)",
+        subtitle: "선택한 희망대학 중 군별 적정·여유 상위 일반전형 중심 조합",
+        slotIds: {
+          "가": pickBest("가", ["safe", "fit", "bold"], bySafeQuota),
+          "나": pickBest("나", ["safe", "fit", "bold"], bySafeQuota),
+          "다": pickBest("다", ["safe", "fit", "bold"], bySafeQuota)
+        }
+      },
+      {
+        id: "auto-balanced",
+        code: "플랜 B",
+        title: "균형 전략 조합 (안정 + 적정 도전)",
+        subtitle: "나·다군 안전판 확보 후 가군 예상·소신권 공략",
+        slotIds: {
+          "가": pickBest("가", ["fit", "bold", "safe"], byProbDesc),
+          "나": pickBest("나", ["safe", "fit", "bold"], bySafeQuota),
+          "다": pickBest("다", ["safe", "fit", "bold"], byProbDesc)
+        }
+      },
+      {
+        id: "auto-reach",
+        code: "플랜 C",
+        title: "상향 도전 조합 (소신·예상 중심)",
+        subtitle: "선택한 희망대학 중 예상·소신권 상위 후보 조합",
+        slotIds: {
+          "가": pickBest("가", ["bold", "fit", "safe"], byUpperReach),
+          "나": pickBest("나", ["fit", "bold", "safe"], byUpperReach),
+          "다": pickBest("다", ["fit", "bold", "safe"], byUpperReach)
+        }
+      }
+    ].filter((p) => ["가", "나", "다"].some((g) => p.slotIds[g]));
+
+    return built;
+  }
+
   function applyPreset(presetId) {
-    const preset = PRESET_PLANS.find((p) => p.id === presetId);
+    const activeList = getActivePresets();
+    const preset = activeList.find((p) => p.id === presetId) || activeList[0];
     if (!preset) return;
     ["가", "나", "다"].forEach((g) => {
       const id = preset.slotIds[g];
       state.portfolio[g] = id ? getDeptById(id) : null;
     });
-    state.activePresetId = presetId;
+    state.activePresetId = preset.id;
     renderPortfolio();
     renderTable();
     renderTop5();
@@ -446,24 +506,28 @@
 
   function renderPresetButtons() {
     const wrap = document.getElementById("presetButtons");
-    wrap.innerHTML = PRESET_PLANS.map(
-      (p) => `
+    const plans = getActivePresets();
+    wrap.innerHTML = plans
+      .map(
+        (p) => `
       <button type="button" class="preset-btn ${state.activePresetId === p.id ? "active" : ""}" data-preset="${p.id}">
         <span class="preset-tag">${p.code}</span>
         <span>${escapeHtml(p.title)}</span>
       </button>
     `
-    ).join("");
+      )
+      .join("");
 
     wrap.querySelectorAll(".preset-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         applyPreset(btn.dataset.preset);
-        showToast(`${PRESET_PLANS.find((x) => x.id === btn.dataset.preset).code} 포트폴리오를 불러왔습니다.`);
+        const found = getActivePresets().find((x) => x.id === btn.dataset.preset);
+        if (found) showToast(`${found.code} 포트폴리오를 불러왔습니다.`);
       });
     });
 
     const noteBanner = document.getElementById("presetNoteBanner");
-    const activePreset = PRESET_PLANS.find((p) => p.id === state.activePresetId);
+    const activePreset = plans.find((p) => p.id === state.activePresetId);
     if (activePreset) {
       noteBanner.style.display = "";
       document.getElementById("presetNoteLabel").textContent = `${activePreset.code} 전략`;
@@ -936,6 +1000,10 @@
   }
 
   function renderUnivBars() {
+    const titleEl = document.getElementById("univDistTitle");
+    if (titleEl) {
+      titleEl.textContent = `${UNIVERSITY_ORDER.length}개 대학별 분석 구간 분포`;
+    }
     const wrap = document.getElementById("univBars");
     wrap.innerHTML = UNIVERSITY_ORDER.map((u) => {
       const list = ADMISSION_DATA.filter((d) => d.shortUniv === u);
@@ -1873,6 +1941,7 @@
       if (e.key === "Escape") {
         if (state.modalDeptId) closeDetailModal();
         closeSchedModal();
+        closeUnivPickerModal();
       }
     });
   }
@@ -2678,8 +2747,8 @@
     updateActiveOnScroll();
   }
 
-  // ================= IN-BROWSER GOSEONG EXCEL (.XLSB) UPLOAD =================
-  const EXCEL_TARGET_UNIVS = {
+  // ================= TARGET UNIVERSITY PICKER & ALL-UNIV .XLSB UPLOAD =================
+  const EXCEL_KNOWN_CODES = {
     이화여자대학교: { code: "EWHA", short: "이화여대" },
     고려대학교: { code: "KU", short: "고려대" },
     서강대학교: { code: "SGU", short: "서강대" },
@@ -2687,12 +2756,50 @@
     중앙대학교: { code: "CAU", short: "중앙대" },
     한양대학교: { code: "HYU", short: "한양대" }
   };
+  const SHORT_UNIV_ALIASES = {
+    이화여자대학교: "이화여대",
+    한국외국어대학교: "한국외대",
+    서울시립대학교: "서울시립대",
+    숙명여자대학교: "숙명여대",
+    성신여자대학교: "성신여대",
+    서울여자대학교: "서울여대",
+    동덕여자대학교: "동덕여대",
+    덕성여자대학교: "덕성여대",
+    광주여자대학교: "광주여대",
+    서울과학기술대학교: "서울과기대",
+    한국항공대학교: "한국항공대",
+    한국교원대학교: "한국교원대",
+    한국해양대학교: "한국해양대",
+    한국교통대학교: "한국교통대",
+    한국공학대학교: "한국공학대",
+    한국기술교육대학교: "한국기술교대",
+    포항공과대학교: "포스텍",
+    한국과학기술원: "KAIST",
+    울산과학기술원: "UNIST",
+    광주과학기술원: "GIST",
+    대구경북과학기술원: "DGIST",
+    한국에너지공과대학교: "켄텍"
+  };
+
+  function toShortUnivName(fullName) {
+    const name = String(fullName || "").trim();
+    if (EXCEL_KNOWN_CODES[name]) return EXCEL_KNOWN_CODES[name].short;
+    if (SHORT_UNIV_ALIASES[name]) return SHORT_UNIV_ALIASES[name];
+    return name
+      .replace(/여자대학교$/, "여대")
+      .replace(/교육대학교$/, "교대")
+      .replace(/대학교$/, "대")
+      .replace(/대학$/, "대");
+  }
+
   const EXCEL_ADMIT_STATUSES = ["적정점수 이상", "예상점수 이상", "소신점수 이상"];
   const SHEETJS_URLS = [
     "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
     "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
   ];
   let sheetJsLoadPromise = null;
+  let uploadedFileMeta = null;
+  let pickerDraftSet = new Set();
 
   function loadSheetJs() {
     if (window.XLSX && typeof window.XLSX.read === "function") {
@@ -2793,16 +2900,17 @@
       const row = matrix[i];
       if (!Array.isArray(row)) continue;
       const univ = String(row[c(0)] ?? "").trim();
-      const uInfo = EXCEL_TARGET_UNIVS[univ];
-      if (!uInfo) continue;
+      if (!univ) continue;
 
       const status = String(row[c(2)] ?? "").trim();
       if (!status) continue;
       const major = String(row[c(1)] ?? "").trim();
       const group = String(row[c(25)] ?? "").trim();
-      if (!major || !group) continue;
+      if (!major || !VALID_GROUPS.includes(group)) continue;
 
-      const id = `${uInfo.code}-${major}-${group}`;
+      const shortUniv = toShortUnivName(univ);
+      const idPrefix = EXCEL_KNOWN_CODES[univ] ? EXCEL_KNOWN_CODES[univ].code : shortUniv;
+      const id = `${idPrefix}-${major}-${group}`;
       if (seen.has(id)) continue;
       seen.add(id);
 
@@ -2819,7 +2927,7 @@
         const rec = {
           id,
           univ,
-          shortUniv: uInfo.short,
+          shortUniv,
           univType,
           major,
           group,
@@ -2846,7 +2954,7 @@
         const exc = {
           id,
           univ,
-          shortUniv: uInfo.short,
+          shortUniv,
           univType,
           major,
           group,
@@ -2873,7 +2981,7 @@
 
     if (admitRecords.length === 0) {
       throw new Error(
-        "대상 6개 대학의 지원 가능 데이터를 찾지 못했습니다. Excel에서 점수를 입력하고 저장한 .xlsb 파일인지 확인하세요."
+        "지원 가능 데이터를 찾지 못했습니다. Excel에서 점수를 입력하고 저장한 .xlsb 파일인지 확인하세요."
       );
     }
 
@@ -2884,8 +2992,47 @@
       snapshotLabel,
       totalApplicants: detectedTotalApplicants || DEFAULT_DATA_META.totalApplicants,
       admitRecords,
-      excludedRecords
+      excludedRecords,
+      isFullPool: true
     };
+  }
+
+  function persistTargetUnivs(univList) {
+    try {
+      localStorage.setItem(STORAGE_KEY_TARGET_UNIVS, JSON.stringify(univList));
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function loadStoredTargetUnivs() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_TARGET_UNIVS);
+      if (!raw) return null;
+      const arr = JSON.parse(raw);
+      return Array.isArray(arr) && arr.length > 0 ? arr.filter((x) => typeof x === "string") : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function persistUploadedSelectionCompact() {
+    if (!uploadedFileMeta) return;
+    try {
+      const selectedSet = new Set(UNIVERSITY_ORDER);
+      const compactPayload = {
+        fileName: uploadedFileMeta.fileName,
+        snapshotDate: DATA_META.snapshotDate,
+        snapshotLabel: DATA_META.snapshotLabel,
+        totalApplicants: DATA_META.totalApplicants,
+        selectedUnivs: UNIVERSITY_ORDER.slice(),
+        admitRecords: ALL_ADMIT_POOL.filter((r) => selectedSet.has(r.shortUniv)),
+        excludedRecords: ALL_EXCLUDED_POOL.filter((r) => selectedSet.has(r.shortUniv))
+      };
+      localStorage.setItem(STORAGE_KEY_UPLOADED_DATA, JSON.stringify(compactPayload));
+    } catch {
+      // ignore storage quota errors
+    }
   }
 
   function updateUploadedSourceBadge(fileName) {
@@ -2901,6 +3048,225 @@
     }
   }
 
+  function renderTargetUnivBar() {
+    const countEl = document.getElementById("targetUnivCount");
+    const chipsEl = document.getElementById("targetUnivChips");
+    if (!countEl || !chipsEl) return;
+
+    const availTotal = getAvailableUniversities().length;
+    countEl.textContent =
+      availTotal > UNIVERSITY_ORDER.length
+        ? `${UNIVERSITY_ORDER.length} / ${availTotal}개교`
+        : `${UNIVERSITY_ORDER.length}개교`;
+
+    const canRemove = UNIVERSITY_ORDER.length > 1;
+    chipsEl.innerHTML = UNIVERSITY_ORDER.map(
+      (u) => `
+      <span class="target-univ-chip">
+        <span>${escapeHtml(u)}</span>
+        ${
+          canRemove
+            ? `<button type="button" class="target-univ-chip-del" data-remove-target-univ="${escapeHtml(u)}" title="${escapeHtml(u)} 제외">×</button>`
+            : ""
+        }
+      </span>
+    `
+    ).join("");
+
+    chipsEl.querySelectorAll("[data-remove-target-univ]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.removeTargetUniv;
+        const next = UNIVERSITY_ORDER.filter((u) => u !== target);
+        if (next.length === 0) return;
+        applyTargetUnivSelection(next);
+        showToast(`${target}을(를) 희망대학에서 제외했습니다.`);
+      });
+    });
+  }
+
+  function applyTargetUnivSelection(selectedList) {
+    setTargetUniversities(selectedList);
+    persistTargetUnivs(UNIVERSITY_ORDER);
+    persistUploadedSelectionCompact();
+    if (state.filters.univ !== "ALL" && !UNIVERSITY_ORDER.includes(state.filters.univ)) {
+      state.filters.univ = "ALL";
+    }
+    refreshAllForDataset(true);
+  }
+
+  function renderUnivPickerPresets() {
+    const wrap = document.getElementById("univPickerPresets");
+    if (!wrap) return;
+    const availList = getAvailableUniversities();
+    const availSet = new Set(availList.map((u) => u.shortUniv));
+
+    const groups = [
+      { label: "기본 6개교", univs: DEFAULT_UNIVERSITY_ORDER },
+      { label: "SKY", univs: ["서울대", "연세대", "고려대"] },
+      { label: "서성한", univs: ["서강대", "성균관대", "한양대"] },
+      { label: "중경외시", univs: ["중앙대", "경희대", "한국외대", "서울시립대"] },
+      { label: "건동홍", univs: ["건국대", "동국대", "홍익대"] }
+    ];
+
+    const buttons = [];
+    groups.forEach((g) => {
+      const matched = g.univs.filter((u) => availSet.has(u));
+      if (matched.length >= 2) {
+        buttons.push(
+          `<button type="button" class="btn btn-sm" data-univ-preset="${escapeHtml(matched.join(","))}">+ ${escapeHtml(g.label)}</button>`
+        );
+      }
+    });
+    buttons.push(`<button type="button" class="btn btn-sm" data-univ-action="all-visible">현재 목록 전체</button>`);
+    buttons.push(`<button type="button" class="btn btn-sm" data-univ-action="clear">선택 초기화</button>`);
+    wrap.innerHTML = buttons.join("");
+
+    wrap.querySelectorAll("[data-univ-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        btn.dataset.univPreset.split(",").forEach((u) => pickerDraftSet.add(u));
+        renderUnivPickerGrid();
+      });
+    });
+
+    const allVisBtn = wrap.querySelector('[data-univ-action="all-visible"]');
+    if (allVisBtn) {
+      allVisBtn.addEventListener("click", () => {
+        getFilteredPickerUnivs().forEach((u) => pickerDraftSet.add(u.shortUniv));
+        renderUnivPickerGrid();
+      });
+    }
+
+    const clearBtn = wrap.querySelector('[data-univ-action="clear"]');
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        pickerDraftSet.clear();
+        renderUnivPickerGrid();
+      });
+    }
+  }
+
+  function getFilteredPickerUnivs() {
+    const q = (document.getElementById("univPickerSearch")?.value || "").trim().toLowerCase();
+    const viableOnly = Boolean(document.getElementById("univPickerViableOnly")?.checked);
+    return getAvailableUniversities().filter((u) => {
+      if (viableOnly && u.totalAdmit === 0) return false;
+      if (q && !u.shortUniv.toLowerCase().includes(q) && !u.univ.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }
+
+  function renderUnivPickerGrid() {
+    const grid = document.getElementById("univPickerGrid");
+    const infoEl = document.getElementById("univPickerSelectedInfo");
+    const applyBtn = document.getElementById("btnApplyUnivPicker");
+    if (!grid) return;
+
+    const list = getFilteredPickerUnivs();
+    if (list.length === 0) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1; padding:24px;">조건에 맞는 대학이 없습니다. 검색어 또는 필터를 조정해 보세요.</div>`;
+    } else {
+      grid.innerHTML = list
+        .map((u) => {
+          const checked = pickerDraftSet.has(u.shortUniv);
+          const countParts = [];
+          if (u.safe) countParts.push(`<span class="tier-num-safe">적정 ${u.safe}</span>`);
+          if (u.fit) countParts.push(`<span class="tier-num-fit">예상 ${u.fit}</span>`);
+          if (u.bold) countParts.push(`<span class="tier-num-bold">소신 ${u.bold}</span>`);
+          if (countParts.length === 0) countParts.push(`<span>제외 ${u.excluded}</span>`);
+          return `
+            <label class="univ-pick-card ${checked ? "is-checked" : ""}">
+              <input type="checkbox" value="${escapeHtml(u.shortUniv)}" ${checked ? "checked" : ""} />
+              <span class="univ-pick-info">
+                <span class="univ-pick-name" title="${escapeHtml(u.univ)}">${escapeHtml(u.shortUniv)}</span>
+                <span class="univ-pick-counts num">${countParts.join(" · ")}</span>
+              </span>
+            </label>
+          `;
+        })
+        .join("");
+
+      grid.querySelectorAll('input[type="checkbox"]').forEach((chk) => {
+        chk.addEventListener("change", () => {
+          if (chk.checked) pickerDraftSet.add(chk.value);
+          else pickerDraftSet.delete(chk.value);
+          chk.closest(".univ-pick-card")?.classList.toggle("is-checked", chk.checked);
+          updateUnivPickerFooter();
+        });
+      });
+    }
+    updateUnivPickerFooter();
+  }
+
+  function updateUnivPickerFooter() {
+    const infoEl = document.getElementById("univPickerSelectedInfo");
+    const applyBtn = document.getElementById("btnApplyUnivPicker");
+    const n = pickerDraftSet.size;
+    if (infoEl) infoEl.textContent = `${n}개교 선택됨`;
+    if (applyBtn) applyBtn.disabled = n === 0;
+  }
+
+  function openUnivPickerModal() {
+    const modal = document.getElementById("univPickerModal");
+    if (!modal) return;
+    pickerDraftSet = new Set(UNIVERSITY_ORDER);
+    const searchEl = document.getElementById("univPickerSearch");
+    if (searchEl) searchEl.value = "";
+    const viableChk = document.getElementById("univPickerViableOnly");
+    if (viableChk) viableChk.checked = true;
+
+    const avail = getAvailableUniversities();
+    const hintEl = document.getElementById("univPickerHint");
+    if (hintEl) {
+      if (IS_FULL_POOL_UPLOADED) {
+        hintEl.innerHTML = `업로드된 엑셀의 전국 <strong>${fmtInt(avail.length)}개 대학</strong> 중 분석할 희망대학을 자유롭게 선택할 수 있습니다.`;
+      } else {
+        hintEl.innerHTML = `현재 기본 스냅샷에 포함된 <strong>${fmtInt(avail.length)}개 대학</strong> 중 선택할 수 있습니다. 서울대·연세대·경희대 등 다른 대학을 추가하려면 상단의 <strong>고속성장 엑셀 업로드</strong>로 <code>.xlsb</code> 파일을 불러오세요.`;
+      }
+    }
+
+    renderUnivPickerPresets();
+    renderUnivPickerGrid();
+    modal.classList.add("open");
+  }
+
+  function closeUnivPickerModal() {
+    const modal = document.getElementById("univPickerModal");
+    if (modal) modal.classList.remove("open");
+  }
+
+  function bindUnivPickerEvents() {
+    const openBtn = document.getElementById("btnOpenUnivPicker");
+    const closeBtn = document.getElementById("btnCloseUnivPicker");
+    const cancelBtn = document.getElementById("btnCancelUnivPicker");
+    const applyBtn = document.getElementById("btnApplyUnivPicker");
+    const modal = document.getElementById("univPickerModal");
+    const searchEl = document.getElementById("univPickerSearch");
+    const viableChk = document.getElementById("univPickerViableOnly");
+
+    if (openBtn) openBtn.addEventListener("click", openUnivPickerModal);
+    if (closeBtn) closeBtn.addEventListener("click", closeUnivPickerModal);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeUnivPickerModal);
+    if (modal) {
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeUnivPickerModal();
+      });
+    }
+    if (searchEl) searchEl.addEventListener("input", renderUnivPickerGrid);
+    if (viableChk) viableChk.addEventListener("change", renderUnivPickerGrid);
+    if (applyBtn) {
+      applyBtn.addEventListener("click", () => {
+        const selected = Array.from(pickerDraftSet);
+        if (selected.length === 0) {
+          showToast("최소 1개 이상의 희망대학을 선택하세요.");
+          return;
+        }
+        applyTargetUnivSelection(selected);
+        closeUnivPickerModal();
+        showToast(`희망대학 ${UNIVERSITY_ORDER.length}개교 기준으로 화면을 업데이트했습니다.`);
+      });
+    }
+  }
+
   function refreshAllForDataset(keepPortfolio = true) {
     if (keepPortfolio) {
       ["가", "나", "다"].forEach((g) => {
@@ -2908,7 +3274,8 @@
         state.portfolio[g] = cur ? getDeptById(cur.id) : null;
       });
       if (state.activePresetId) {
-        const preset = PRESET_PLANS.find((p) => p.id === state.activePresetId);
+        const plans = getActivePresets();
+        const preset = plans.find((p) => p.id === state.activePresetId);
         const validPreset =
           preset && ["가", "나", "다"].every((g) => !preset.slotIds[g] || ADMISSION_BY_ID.has(preset.slotIds[g]));
         if (!validPreset) state.activePresetId = null;
@@ -2918,6 +3285,7 @@
       state.activePresetId = null;
     }
     state.savedCombos = loadSavedCombos();
+    renderTargetUnivBar();
     renderMetaBindings();
     renderDataValidationBanner();
     renderKpis();
@@ -2933,23 +3301,30 @@
   function restoreUploadedDatasetFromStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_UPLOADED_DATA);
-      if (!raw) return false;
-      const payload = JSON.parse(raw);
-      if (!payload || !Array.isArray(payload.admitRecords) || payload.admitRecords.length === 0) {
+      if (raw) {
+        const payload = JSON.parse(raw);
+        if (payload && Array.isArray(payload.admitRecords) && payload.admitRecords.length > 0) {
+          uploadedFileMeta = { fileName: payload.fileName || "업로드된 분석기" };
+          applyRuntimeDataset({ ...payload, isFullPool: false });
+          updateUploadedSourceBadge(uploadedFileMeta.fileName);
+          return true;
+        }
         localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
-        return false;
       }
-      applyRuntimeDataset(payload);
-      updateUploadedSourceBadge(payload.fileName || "업로드된 분석기");
-      return true;
     } catch {
       try {
         localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
       } catch {
         // ignore
       }
-      return false;
     }
+
+    // 기본 스냅샷에서 사용자가 저장해 둔 희망대학 필터가 있으면 복원
+    const storedUnivs = loadStoredTargetUnivs();
+    if (storedUnivs && storedUnivs.length > 0) {
+      setTargetUniversities(storedUnivs);
+    }
+    return false;
   }
 
   function bindExcelUploadEvents() {
@@ -2973,16 +3348,14 @@
           await loadSheetJs();
           const buf = await file.arrayBuffer();
           const payload = parseGoseongWorkbook(buf, file.name);
-          applyRuntimeDataset(payload);
-          try {
-            localStorage.setItem(STORAGE_KEY_UPLOADED_DATA, JSON.stringify(payload));
-          } catch {
-            // ignore storage quota errors
-          }
+          uploadedFileMeta = { fileName: payload.fileName };
+          applyRuntimeDataset({ ...payload, selectedUnivs: UNIVERSITY_ORDER });
+          persistUploadedSelectionCompact();
           updateUploadedSourceBadge(payload.fileName);
           refreshAllForDataset(true);
+          const totalUnivs = getAvailableUniversities().length;
           showToast(
-            `${payload.fileName} 반영 완료 (${ADMISSION_DATA.length}개 모집단위 · 제외 ${EXCLUDED_DATA.length}개)`
+            `${payload.fileName} 반영 완료 (전국 ${totalUnivs}개 대학 로드 · '희망대학 선택'에서 대학 추가 가능)`
           );
         } catch (err) {
           console.error("[EXCEL_UPLOAD]", err);
@@ -2998,28 +3371,34 @@
       resetBtn.addEventListener("click", () => {
         try {
           localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
+          localStorage.removeItem(STORAGE_KEY_TARGET_UNIVS);
         } catch {
           // ignore
         }
+        uploadedFileMeta = null;
         resetRuntimeDataset();
         updateUploadedSourceBadge(null);
         applyPreset("plan-a");
         refreshAllForDataset(true);
-        showToast("기본 2026.12.11 분석표 데이터로 복원했습니다.");
+        showToast("기본 2026.12.11 분석표 데이터(6개교)로 복원했습니다.");
       });
     }
   }
 
   function init() {
     restoreUploadedDatasetFromStorage();
+    renderTargetUnivBar();
     renderMetaBindings();
     renderDataValidationBanner();
     bindEvents();
+    bindUnivPickerEvents();
     bindExcelUploadEvents();
     renderKpis();
     renderUnivBars();
     renderStrategyGuide();
-    applyPreset("plan-a");
+    const initialPresets = getActivePresets();
+    if (initialPresets.length) applyPreset(initialPresets[0].id);
+    else renderPortfolio();
     renderAllExplorer();
     renderExcluded();
     initSchedulePlanner();
