@@ -1,9 +1,13 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v4";
+  const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v4";
   const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v4";
+  const MAX_SAVED_COMBOS = 8;
+  const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
+  const VALID_TODO_CATS = ["발표/등록", "정시/기타"];
 
   // 구버전 일정 localStorage 키 자동 이관 및 정리
   (function cleanupLegacyStorageKeys() {
@@ -42,12 +46,48 @@
     modalDeptId: null
   };
 
-  // ================= HELPERS =================
+  // ================= HELPERS & STORAGE VALIDATION =================
+  function sanitizeSavedCombos(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const cleaned = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== "object" || !item.ids || typeof item.ids !== "object") continue;
+      const ids = { "가": null, "나": null, "다": null };
+      let hasAny = false;
+      for (const g of ["가", "나", "다"]) {
+        const val = item.ids[g];
+        if (typeof val === "string" && ADMISSION_BY_ID.has(val)) {
+          const dept = ADMISSION_BY_ID.get(val);
+          if (dept.group === g) {
+            ids[g] = val;
+            hasAny = true;
+          }
+        }
+      }
+      if (!hasAny) continue;
+      const savedAt = typeof item.savedAt === "number" && Number.isFinite(item.savedAt) ? item.savedAt : Date.now();
+      cleaned.push({ savedAt, ids });
+      if (cleaned.length >= MAX_SAVED_COMBOS) break;
+    }
+    return cleaned;
+  }
+
   function loadSavedCombos() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY_SAVED);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const cleaned = sanitizeSavedCombos(parsed);
+      if (!Array.isArray(parsed) || cleaned.length !== parsed.length) {
+        localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(cleaned));
+      }
+      return cleaned;
     } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_SAVED);
+      } catch {
+        // ignore
+      }
       return [];
     }
   }
@@ -61,11 +101,15 @@
   }
 
   function getDeptById(id) {
-    return ADMISSION_DATA.find((d) => d.id === id) || null;
+    return typeof id === "string" ? ADMISSION_BY_ID.get(id) || null : null;
   }
 
-  function findDept(shortUniv, major) {
-    return ADMISSION_DATA.find((d) => d.shortUniv === shortUniv && d.major === major) || null;
+  function debounce(fn, delayMs = 150) {
+    let timer = null;
+    return function (...args) {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn.apply(this, args), delayMs);
+    };
   }
 
   function fmtSigned(val, decimals = 2, suffix = "") {
@@ -88,6 +132,83 @@
   function statusBadgeHtml(dept, compact = false) {
     const label = compact ? dept.shortProbLabel : `${dept.probLabel} · ${dept.status}`;
     return `<span class="status-badge status-${dept.tier}">${escapeHtml(label)}</span>`;
+  }
+
+  // 공통 ViewModel 및 포맷·렌더링 헬퍼 (슬롯 / 데스크톱 표 / 모바일 카드 / 상세 모달 공유)
+  function buildDeptVm(dept) {
+    const canAdd = ["가", "나", "다"].includes(dept.group);
+    const isSelected = canAdd && state.portfolio[dept.group] && state.portfolio[dept.group].id === dept.id;
+    return {
+      canAdd,
+      isSelected,
+      groupLabel: `${dept.group}${canAdd ? "군" : ""}`,
+      marginClass: dept.pctMargin >= 0 ? "val-pos" : "val-neg",
+      diffClass: dept.scoreDiffProper >= 0 ? "val-pos" : "val-neg",
+      scoreText: dept.myScore.toFixed(2),
+      scoreDiffText: fmtSigned(dept.scoreDiffProper, 2),
+      pctMarginText: fmtSigned(dept.pctMargin, 2, "%p"),
+      pctRangeText: `${dept.myPct.toFixed(2)}% → ${dept.pctProper.toFixed(2)}%`,
+      rankRatioText: `${fmtInt(dept.rank)} / ${fmtInt(dept.totalApplicants)}`,
+      isSpecial: dept.univType.startsWith("★"),
+      addBtnLabel: !canAdd ? "수시이월" : isSelected ? `${dept.group}군 담김 ✓` : `+ ${dept.group}군 담기`,
+      gaugePct: computeCutGaugePercent(dept)
+    };
+  }
+
+  function renderGroupPillHtml(dept, vm = buildDeptVm(dept)) {
+    return `<span class="group-pill group-${dept.group}">${escapeHtml(vm.groupLabel)}</span>`;
+  }
+
+  function renderPortfolioBtnHtml(dept, vm = buildDeptVm(dept), extraClass = "") {
+    const title = vm.canAdd ? `${dept.group}군 포트폴리오 카드에 담기` : "수시이월 모집단위는 군 확정 전입니다";
+    return `
+      <button
+        type="button"
+        class="add-btn ${extraClass} ${vm.isSelected ? "added" : ""}"
+        data-add-id="${escapeHtml(dept.id)}"
+        ${vm.canAdd ? "" : "disabled"}
+        title="${escapeHtml(title)}"
+      >${escapeHtml(vm.addBtnLabel)}</button>
+    `;
+  }
+
+  function renderCutGaugeHtml(dept, showCaption = false) {
+    const gaugePct = computeCutGaugePercent(dept);
+    const boxStyle = showCaption
+      ? `style="padding:12px 14px; background:var(--bg-subtle); border:1px solid var(--border-light); border-radius:10px;"`
+      : "";
+    return `
+      <div class="cut-gauge" ${boxStyle} title="내 환산점수 위치 (소신선 · 예상선 · 적정선)">
+        <div class="cut-gauge-labels num">
+          <span>소신${showCaption ? "선" : ""} ${dept.cutBold.toFixed(2)}</span>
+          <span>예상${showCaption ? "선" : ""} ${dept.cutExpected.toFixed(2)}</span>
+          <span>적정${showCaption ? "선" : ""} ${dept.cutProper.toFixed(2)}</span>
+        </div>
+        <div class="cut-track">
+          <div class="cut-marker" style="left:${gaugePct.toFixed(1)}%;"></div>
+        </div>
+        ${
+          showCaption
+            ? `<div style="font-size:11.5px; color:var(--text-muted); text-align:right; margin-top:2px;">검정 마커 = 내 환산점수 (${dept.myScore.toFixed(2)}점)</div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function renderMetaBindings() {
+    const map = {
+      totalCount: fmtInt(ADMISSION_DATA.length),
+      snapshotLabel: DATA_META.snapshotLabel,
+      examDate: DATA_META.examDate,
+      totalApplicants: fmtInt(DATA_META.totalApplicants)
+    };
+    document.querySelectorAll("[data-bind]").forEach((el) => {
+      const key = el.dataset.bind;
+      if (Object.prototype.hasOwnProperty.call(map, key)) {
+        el.textContent = map[key];
+      }
+    });
   }
 
   // Computes normalized 0..100 position on the 4-band cutline track:
@@ -131,9 +252,9 @@
     };
 
     const items = [
-      { key: "all", label: "지원 가능 (50%↑)", val: counts.all, sub: "2026.12.11 신규 엑셀 전체", tierFilter: "ALL" },
-      { key: "safe", label: "진한 녹색 · 80%↑", val: counts.safe, sub: "적정점수 이상 (최상위 안정)", tierFilter: "safe" },
-      { key: "fit", label: "연한 녹색 · 50~79%", val: counts.fit, sub: "예상점수 이상 (적정~유력)", tierFilter: "fit" }
+      { key: "all", label: "분석 대상 (예상↑)", val: counts.all, sub: `${DATA_META.snapshotLabel} 분석표 기준`, tierFilter: "ALL" },
+      { key: "safe", label: "적정 구간 · 80%↑", val: counts.safe, sub: "분석표 적정점수 이상", tierFilter: "safe" },
+      { key: "fit", label: "예상 구간 · 50~79%", val: counts.fit, sub: "분석표 예상점수 이상", tierFilter: "fit" }
     ];
 
     const container = document.getElementById("kpiStrip");
@@ -162,12 +283,23 @@
   }
 
   // ================= PORTFOLIO SIMULATOR =================
+  function buildPresetStrategyNote(preset) {
+    const parts = ["가", "나", "다"]
+      .map((g) => {
+        const d = getDeptById(preset.slotIds[g]);
+        if (!d) return null;
+        return `${g}군 ${d.shortUniv} ${d.major}(${d.shortProbLabel} · 정원 ${d.quotaText} · ${fmtSigned(d.pctMargin, 2, "%p")})`;
+      })
+      .filter(Boolean);
+    return `${preset.subtitle} — ${parts.join(" / ")}`;
+  }
+
   function applyPreset(presetId) {
     const preset = PRESET_PLANS.find((p) => p.id === presetId);
     if (!preset) return;
     ["가", "나", "다"].forEach((g) => {
-      const target = preset.slots[g];
-      state.portfolio[g] = target ? findDept(target.shortUniv, target.major) : null;
+      const id = preset.slotIds[g];
+      state.portfolio[g] = id ? getDeptById(id) : null;
     });
     state.activePresetId = presetId;
     renderPortfolio();
@@ -220,7 +352,7 @@
     const activePreset = PRESET_PLANS.find((p) => p.id === state.activePresetId);
     if (activePreset) {
       noteBanner.style.display = "flex";
-      document.getElementById("presetNoteText").textContent = activePreset.strategyNote;
+      document.getElementById("presetNoteText").textContent = buildPresetStrategyNote(activePreset);
     } else {
       noteBanner.style.display = "none";
     }
@@ -252,16 +384,14 @@
           `;
         }
 
-        const gaugePct = computeCutGaugePercent(dept);
-        const marginClass = dept.pctMargin >= 0 ? "val-pos" : "val-neg";
-        const scoreDiffClass = dept.scoreDiffProper >= 0 ? "val-pos" : "val-neg";
+        const vm = buildDeptVm(dept);
 
         return `
           <div class="slot-card filled tier-${dept.tier}">
             <div class="slot-top-bar"></div>
             <div class="slot-inner">
               <div class="slot-head">
-                <span class="group-pill group-${key}">${key}군</span>
+                ${renderGroupPillHtml(dept, vm)}
                 ${statusBadgeHtml(dept, true)}
               </div>
 
@@ -273,41 +403,32 @@
                 <h3 class="slot-dept-title">${escapeHtml(dept.major)}</h3>
               </div>
 
-              <div class="cut-gauge" title="내 환산점수 위치 (소신선 · 예상선 · 적정선)">
-                <div class="cut-gauge-labels num">
-                  <span>소신 ${dept.cutBold.toFixed(2)}</span>
-                  <span>예상 ${dept.cutExpected.toFixed(2)}</span>
-                  <span>적정 ${dept.cutProper.toFixed(2)}</span>
-                </div>
-                <div class="cut-track">
-                  <div class="cut-marker" style="left:${gaugePct.toFixed(1)}%;"></div>
-                </div>
-              </div>
+              ${renderCutGaugeHtml(dept, false)}
 
               <div class="slot-metrics num">
                 <div>
                   <div class="metric-box-label">내 점수 (적정 대비)</div>
                   <div class="metric-box-val">
-                    ${dept.myScore.toFixed(2)}
-                    <span class="${scoreDiffClass}" style="font-size:12px;">(${fmtSigned(dept.scoreDiffProper, 2)})</span>
+                    ${vm.scoreText}
+                    <span class="${vm.diffClass}" style="font-size:12px;">(${vm.scoreDiffText})</span>
                   </div>
                 </div>
                 <div>
                   <div class="metric-box-label">누백 여유폭</div>
-                  <div class="metric-box-val ${marginClass}">
-                    ${fmtSigned(dept.pctMargin, 2, "%p")}
+                  <div class="metric-box-val ${vm.marginClass}">
+                    ${vm.pctMarginText}
                   </div>
                 </div>
                 <div>
                   <div class="metric-box-label">현재 → 적정 누백</div>
                   <div class="metric-box-val" style="font-size:12.5px; font-weight:700;">
-                    ${dept.myPct.toFixed(2)}% → ${dept.pctProper.toFixed(2)}%
+                    ${vm.pctRangeText}
                   </div>
                 </div>
                 <div>
                   <div class="metric-box-label">전국등수 / 전체</div>
                   <div class="metric-box-val" style="font-size:12.5px; font-weight:700;">
-                    ${fmtInt(dept.rank)} / ${fmtInt(dept.totalApplicants)}
+                    ${vm.rankRatioText}
                   </div>
                 </div>
               </div>
@@ -315,7 +436,7 @@
               <div class="slot-footer">
                 <span>모집정원: <strong class="num" style="color:var(--text-primary);">${escapeHtml(dept.quotaText)}</strong></span>
                 <div class="slot-footer-actions">
-                  <button type="button" class="btn btn-sm" data-open-modal="${dept.id}">상세</button>
+                  <button type="button" class="btn btn-sm" data-open-modal="${escapeHtml(dept.id)}">상세</button>
                   <button type="button" class="btn btn-sm" data-clear-slot="${key}">비우기</button>
                 </div>
               </div>
@@ -419,11 +540,11 @@
       </div>
       <div class="diag-stats num">
         <div class="diag-stat">
-          <span class="diag-stat-label">80%↑ 안정 카드</span>
+          <span class="diag-stat-label">적정 구간 (80%↑)</span>
           <span class="diag-stat-val" style="color:#15803d;">${safeCount}장</span>
         </div>
         <div class="diag-stat">
-          <span class="diag-stat-label">50~79% 적정</span>
+          <span class="diag-stat-label">예상 구간 (50~79%)</span>
           <span class="diag-stat-val" style="color:#047857;">${fitCount}장</span>
         </div>
         <div class="diag-stat">
@@ -437,11 +558,15 @@
   function renderSavedCombos() {
     const wrap = document.getElementById("savedCombosWrap");
     const list = document.getElementById("savedCombosList");
+    const titleEl = document.getElementById("savedCombosTitle");
     if (state.savedCombos.length === 0) {
       wrap.style.display = "none";
       return;
     }
     wrap.style.display = "block";
+    if (titleEl) {
+      titleEl.textContent = `저장된 나만의 원서 조합 (${state.savedCombos.length}/${MAX_SAVED_COMBOS} · 클릭하여 불러오기)`;
+    }
     list.innerHTML = state.savedCombos
       .map((combo, idx) => {
         const labels = ["가", "나", "다"]
@@ -562,6 +687,87 @@
         document.getElementById("explorer").scrollIntoView({ behavior: "smooth", block: "start" });
       });
     });
+
+    const hintEl = document.getElementById("univBarHint");
+    if (hintEl) {
+      const carryCnt = ADMISSION_DATA.filter((d) => d.group === "수시이월").length;
+      hintEl.textContent = `※ 분석 대상 ${fmtInt(ADMISSION_DATA.length)}개 모집단위 기준 (수시이월 ${carryCnt}개 포함 · ${DATA_META.snapshotLabel} 분석표)`;
+    }
+  }
+
+  // ================= DYNAMIC STRATEGY GUIDE =================
+  function renderStrategyGuide() {
+    const guideGrid = document.getElementById("strategyGuideGrid");
+    const checkList = document.getElementById("strategyCheckpointList");
+    if (!guideGrid || !checkList) return;
+
+    const byGroup = (g) => ADMISSION_DATA.filter((d) => d.group === g);
+    const fmtTopSample = (list, limit = 3) =>
+      list
+        .slice()
+        .sort((a, b) => b.quota - a.quota || b.pctMargin - a.pctMargin)
+        .slice(0, limit)
+        .map((d) => `${d.shortUniv} ${d.major}(${d.quotaText})`)
+        .join(", ");
+
+    const gaList = byGroup("가");
+    const naList = byGroup("나");
+    const daList = byGroup("다");
+    const carryList = byGroup("수시이월");
+
+    const gaSafe = gaList.filter((d) => d.tier === "safe");
+    const naSafe = naList.filter((d) => d.tier === "safe");
+    const daSafe = daList.filter((d) => d.tier === "safe");
+    const daFit = daList.filter((d) => d.tier === "fit");
+    const kuList = ADMISSION_DATA.filter((d) => d.shortUniv === "고려대");
+    const sguNaList = naList.filter((d) => d.shortUniv === "서강대");
+
+    guideGrid.innerHTML = `
+      <div class="guide-box">
+        <h4><span class="group-pill group-가">가군</span> 공격·상향 카드 활용 (${gaList.length}개)</h4>
+        <p>
+          적정 구간 <strong>${gaSafe.length}개</strong> · 예상 구간 <strong>${gaList.length - gaSafe.length}개</strong>로 구성되어 있습니다.
+          ${kuList.length ? `고려대 ${kuList.length}개(${kuList.filter((d) => d.isGyogwa).length === kuList.length ? "전원 [교과] 예상 구간" : "가군 배치"})와 ` : ""}
+          대형 모집단위(${escapeHtml(fmtTopSample(gaList, 3))})가 포진해 있어, 나·다군에 적정 구간 안전판을 둔 뒤 상향 카드로 활용하기 좋습니다.
+        </p>
+      </div>
+      <div class="guide-box">
+        <h4><span class="group-pill group-나">나군</span> 핵심 안정 마지노선 (${naList.length}개)</h4>
+        <p>
+          전체 중 가장 많은 <strong>적정 구간 ${naSafe.length}개</strong>(예상 구간 ${naList.length - naSafe.length}개)가 집중되어 있습니다.
+          대표 대형 적정 학과(${escapeHtml(fmtTopSample(naSafe, 3))})와 ${sguNaList.length ? `서강대 ${sguNaList.length}개 모집단위` : "주요 학과"}가 몰려 있어 안정 확보의 중심축 역할을 합니다.
+        </p>
+      </div>
+      <div class="guide-box">
+        <h4><span class="group-pill group-다">다군</span> 추합 변수 &amp; 든든한 보험 (${daList.length}개)</h4>
+        <p>
+          ${
+            daSafe.length > 0
+              ? `<strong>${escapeHtml(daSafe.map((d) => `${d.shortUniv} ${d.major}(${d.quotaText})`).join(", "))}</strong> 등 적정 구간 <strong>${daSafe.length}개</strong>가 확보되어 있습니다.`
+              : `다군에는 예상 구간 ${daFit.length}개가 배치되어 있습니다.`
+          }
+          예상 구간 ${daFit.length}개(${escapeHtml(fmtTopSample(daFit, 3))})를 조합해 나군 안정 카드와 균형을 맞출 수 있습니다.
+        </p>
+      </div>
+    `;
+
+    const smallQuotaList = ADMISSION_DATA.filter((d) => d.group !== "수시이월" && d.quota > 0 && d.quota <= 7);
+    const openMajorList = ADMISSION_DATA.filter((d) => /통합선발|자유전공|인터칼리지/.test(d.major));
+
+    checkList.innerHTML = `
+      <div class="checkpoint-item">
+        <strong>1. 소수 정원(${smallQuotaList.length}개) &amp; 5개년 입결 변동성 확인</strong>
+        <span>정원 7명 이하 소수 학과(${escapeHtml(smallQuotaList.slice(0, 3).map((d) => `${d.shortUniv} ${d.major} ${d.quotaText}`).join(", "))} 등)는 입결 등락 폭이 크므로 상세 모달의 최근 5개년 누백 추이를 반드시 확인하세요.</span>
+      </div>
+      <div class="checkpoint-item">
+        <strong>2. 전공자율선택제(${openMajorList.length}개) 활용</strong>
+        <span>${escapeHtml(openMajorList.slice(0, 4).map((d) => `${d.shortUniv} ${d.major}(${d.group}군 ${d.quotaText})`).join(", "))} 등은 모집 규모가 크고 전공 선택 유연성이 높습니다.</span>
+      </div>
+      <div class="checkpoint-item">
+        <strong>3. 수시 이월(${carryList.length}개) 확정 후 최종 정원 재점검</strong>
+        <span>${escapeHtml(carryList.map((d) => `${d.shortUniv} ${d.major}`).join(", "))} 등 <code>수시이월</code> 표기 ${carryList.length}개 학과와 전체 최종 정원은 수시 이월 발표 직후 재확인하세요.</span>
+      </div>
+    `;
   }
 
   // ================= EXPLORER FILTERS & TABLE =================
@@ -619,12 +825,12 @@
     // 3. Status tier chips
     const tierOptions = [
       { key: "ALL", label: "전체" },
-      { key: "safe", label: "진한 녹색 (80%↑)" },
-      { key: "fit", label: "연한 녹색 (50~79%)" }
+      { key: "safe", label: "적정 구간 (80%↑)" },
+      { key: "fit", label: "예상 구간 (50~79%)" }
     ];
     const statusChipsEl = document.getElementById("statusFilterChips");
     statusChipsEl.innerHTML =
-      `<span class="chip-group-label">합격확률</span>` +
+      `<span class="chip-group-label">분석 구간</span>` +
       tierOptions
         .map(
           (t) => `
@@ -689,7 +895,7 @@
     const fitCnt = rows.filter((r) => r.tier === "fit").length;
     document.getElementById("tableCountInfo").innerHTML =
       `표시 중: <strong class="num">${rows.length}</strong>개 모집단위 ` +
-      `(진한 녹색 80%↑ <strong class="num" style="color:#14532d;">${safeCnt}</strong> · 연한 녹색 50~79% <strong class="num" style="color:#047857;">${fitCnt}</strong>)`;
+      `(적정 구간 <strong class="num" style="color:#14532d;">${safeCnt}</strong> · 예상 구간 <strong class="num" style="color:#047857;">${fitCnt}</strong>)`;
 
     if (rows.length === 0) {
       tbody.innerHTML = `
@@ -709,24 +915,18 @@
       return;
     }
 
-    tbody.innerHTML = rows
-      .map((d) => {
-        const canAdd = ["가", "나", "다"].includes(d.group);
-        const isSelected = canAdd && state.portfolio[d.group] && state.portfolio[d.group].id === d.id;
-        const marginClass = d.pctMargin >= 0 ? "val-pos" : "val-neg";
-        const diffClass = d.scoreDiffProper >= 0 ? "val-pos" : "val-neg";
-        const isSpecial = d.univType.startsWith("★");
+    const rowVms = rows.map((d) => ({ d, vm: buildDeptVm(d) }));
 
-        return `
-          <tr class="${isSelected ? "is-selected" : ""}" data-row-id="${d.id}">
-            <td class="center">
-              <span class="group-pill group-${d.group}">${d.group}${canAdd ? "군" : ""}</span>
-            </td>
+    tbody.innerHTML = rowVms
+      .map(
+        ({ d, vm }) => `
+          <tr class="${vm.isSelected ? "is-selected" : ""}" data-row-id="${escapeHtml(d.id)}">
+            <td class="center">${renderGroupPillHtml(d, vm)}</td>
             <td>
               <div class="cell-dept">
                 <div class="cell-univ">
                   <span>${escapeHtml(d.univ)}</span>
-                  ${isSpecial ? `<span class="tag-special">${escapeHtml(d.univType)}</span>` : ""}
+                  ${vm.isSpecial ? `<span class="tag-special">${escapeHtml(d.univType)}</span>` : ""}
                 </div>
                 <div class="cell-major">
                   <span>${escapeHtml(d.major)}</span>
@@ -736,9 +936,9 @@
             </td>
             <td>${statusBadgeHtml(d, true)}</td>
             <td class="right num">
-              <div class="score-main">${d.myScore.toFixed(2)}</div>
+              <div class="score-main">${vm.scoreText}</div>
               <div class="score-sub">
-                적정 대비 <span class="${diffClass}" style="font-weight:700;">${fmtSigned(d.scoreDiffProper, 2)}</span>
+                적정 대비 <span class="${vm.diffClass}" style="font-weight:700;">${vm.scoreDiffText}</span>
               </div>
             </td>
             <td class="right num cutline-cell">
@@ -748,45 +948,29 @@
               <div class="score-sub">적정누백 ${d.pctProper.toFixed(2)}% · 예상 ${d.pctExpected.toFixed(2)}%</div>
             </td>
             <td class="right num">
-              <div class="margin-val ${marginClass}">${fmtSigned(d.pctMargin, 2, "%p")}</div>
-              <div class="margin-sub">${d.myPct.toFixed(2)}% → ${d.pctProper.toFixed(2)}%</div>
+              <div class="margin-val ${vm.marginClass}">${vm.pctMarginText}</div>
+              <div class="margin-sub">${vm.pctRangeText}</div>
             </td>
             <td class="right num quota-cell">
               <div><span class="quota-real">정원 ${escapeHtml(d.quotaText)}</span></div>
-              <div class="rank-sub">전국 ${fmtInt(d.rank)} / ${fmtInt(d.totalApplicants)}</div>
+              <div class="rank-sub">전국 ${vm.rankRatioText}</div>
             </td>
-            <td class="center">
-              <button
-                type="button"
-                class="add-btn ${isSelected ? "added" : ""}"
-                data-add-id="${d.id}"
-                ${canAdd ? "" : "disabled"}
-                title="${canAdd ? `${d.group}군 포트폴리오 카드에 담기` : "수시이월 모집단위는 군 확정 전입니다"}"
-              >
-                ${!canAdd ? "수시이월" : isSelected ? `${d.group}군 담김 ✓` : `+ ${d.group}군 담기`}
-              </button>
-            </td>
+            <td class="center">${renderPortfolioBtnHtml(d, vm)}</td>
           </tr>
-        `;
-      })
+        `
+      )
       .join("");
 
     if (mobileList) {
-      mobileList.innerHTML = rows
-        .map((d) => {
-          const canAdd = ["가", "나", "다"].includes(d.group);
-          const isSelected = canAdd && state.portfolio[d.group] && state.portfolio[d.group].id === d.id;
-          const marginClass = d.pctMargin >= 0 ? "val-pos" : "val-neg";
-          const diffClass = d.scoreDiffProper >= 0 ? "val-pos" : "val-neg";
-          const isSpecial = d.univType.startsWith("★");
-
-          return `
-            <article class="dept-mobile-card tier-${d.tier} ${isSelected ? "is-selected" : ""}" data-row-id="${d.id}">
+      mobileList.innerHTML = rowVms
+        .map(
+          ({ d, vm }) => `
+            <article class="dept-mobile-card tier-${d.tier} ${vm.isSelected ? "is-selected" : ""}" data-row-id="${escapeHtml(d.id)}">
               <div class="mob-card-top">
                 <div class="mob-card-badges">
-                  <span class="group-pill group-${d.group}">${d.group}${canAdd ? "군" : ""}</span>
+                  ${renderGroupPillHtml(d, vm)}
                   <span class="mob-card-univ">${escapeHtml(d.shortUniv)}</span>
-                  ${isSpecial ? `<span class="tag-special">${escapeHtml(d.univType)}</span>` : ""}
+                  ${vm.isSpecial ? `<span class="tag-special">${escapeHtml(d.univType)}</span>` : ""}
                 </div>
                 ${statusBadgeHtml(d, true)}
               </div>
@@ -800,13 +984,13 @@
                 <div class="mob-metric">
                   <span class="mob-metric-label">내 점수 (적정대비)</span>
                   <span class="mob-metric-val">
-                    ${d.myScore.toFixed(2)}
-                    <small class="${diffClass}">${fmtSigned(d.scoreDiffProper, 2)}</small>
+                    ${vm.scoreText}
+                    <small class="${vm.diffClass}">${vm.scoreDiffText}</small>
                   </span>
                 </div>
                 <div class="mob-metric">
                   <span class="mob-metric-label">누백 여유폭</span>
-                  <span class="mob-metric-val ${marginClass}">${fmtSigned(d.pctMargin, 2, "%p")}</span>
+                  <span class="mob-metric-val ${vm.marginClass}">${vm.pctMarginText}</span>
                 </div>
                 <div class="mob-metric">
                   <span class="mob-metric-label">적정 / 예상선</span>
@@ -815,19 +999,12 @@
               </div>
 
               <div class="mob-card-foot">
-                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · 전국 ${fmtInt(d.rank)}등 · ${d.myPct.toFixed(2)}%→${d.pctProper.toFixed(2)}%</span>
-                <button
-                  type="button"
-                  class="add-btn mob-add-btn ${isSelected ? "added" : ""}"
-                  data-add-id="${d.id}"
-                  ${canAdd ? "" : "disabled"}
-                >
-                  ${!canAdd ? "수시이월" : isSelected ? `${d.group}군 담김 ✓` : `+ ${d.group}군 담기`}
-                </button>
+                <span class="mob-card-rank num"><strong>정원 ${escapeHtml(d.quotaText)}</strong> · 전국 ${fmtInt(d.rank)}등 · ${vm.pctRangeText}</span>
+                ${renderPortfolioBtnHtml(d, vm, "mob-add-btn")}
               </div>
             </article>
-          `;
-        })
+          `
+        )
         .join("");
 
       mobileList.querySelectorAll("[data-add-id]").forEach((btn) => {
@@ -868,17 +1045,15 @@
     state.modalDeptId = deptId;
 
     const modal = document.getElementById("detailModal");
-    const canAdd = ["가", "나", "다"].includes(dept.group);
-    const isSelected = canAdd && state.portfolio[dept.group] && state.portfolio[dept.group].id === dept.id;
-    const gaugePct = computeCutGaugePercent(dept);
+    const vm = buildDeptVm(dept);
 
     document.getElementById("modalSub").innerHTML = `
-      <span class="group-pill group-${dept.group}">${dept.group}${canAdd ? "군" : ""}</span>
+      ${renderGroupPillHtml(dept, vm)}
       <span>${escapeHtml(dept.univ)}</span>
       <span>·</span>
       <span>구분: ${escapeHtml(dept.univType)}</span>
       <span>·</span>
-      <span>출처: <code>${dept.sourceImage}</code></span>
+      <span>기준: <code>${escapeHtml(dept.sourceLabel)}</code></span>
     `;
     document.getElementById("modalTitle").textContent = dept.major;
 
@@ -887,25 +1062,13 @@
         ${statusBadgeHtml(dept, false)}
         <span class="num" style="font-size:13px; color:var(--text-secondary);">
           누백 여유폭:
-          <strong class="${dept.pctMargin >= 0 ? "val-pos" : "val-neg"}" style="font-size:15px;">
+          <strong class="${vm.marginClass}" style="font-size:15px;">
             ${fmtSigned(dept.pctMargin, 3, "%p")}
           </strong>
         </span>
       </div>
 
-      <div class="cut-gauge" style="padding:12px 14px; background:var(--bg-subtle); border:1px solid var(--border-light); border-radius:10px;">
-        <div class="cut-gauge-labels num">
-          <span>소신선 ${dept.cutBold.toFixed(2)}</span>
-          <span>예상선 ${dept.cutExpected.toFixed(2)}</span>
-          <span>적정선 ${dept.cutProper.toFixed(2)}</span>
-        </div>
-        <div class="cut-track">
-          <div class="cut-marker" style="left:${gaugePct.toFixed(1)}%;"></div>
-        </div>
-        <div style="font-size:11.5px; color:var(--text-muted); text-align:right; margin-top:2px;">
-          검정 마커 = 내 환산점수 (${dept.myScore.toFixed(2)}점)
-        </div>
-      </div>
+      ${renderCutGaugeHtml(dept, true)}
 
       <div class="modal-grid num">
         <div class="modal-kv">
@@ -918,7 +1081,7 @@
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">총점 (수능+내신)</div>
-          <div class="modal-kv-val" style="color:var(--accent);">${dept.myScore.toFixed(2)}</div>
+          <div class="modal-kv-val" style="color:var(--accent);">${vm.scoreText}</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">내 전체 누적백분위</div>
@@ -926,7 +1089,7 @@
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">전국등수 / 전체 응시자</div>
-          <div class="modal-kv-val" style="font-size:14px;">${fmtInt(dept.rank)} / ${fmtInt(dept.totalApplicants)}</div>
+          <div class="modal-kv-val" style="font-size:14px;">${vm.rankRatioText}</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">모집정원</div>
@@ -938,7 +1101,7 @@
         <table class="modal-table num">
           <thead>
             <tr>
-              <th>지원선 구분</th>
+              <th>지원선 구간 (분석표 기준)</th>
               <th>기준 점수</th>
               <th>내 점수 차이</th>
               <th>기준 누백</th>
@@ -947,21 +1110,21 @@
           </thead>
           <tbody>
             <tr>
-              <td><strong>적정 지원선 (80%↑)</strong></td>
+              <td><strong>적정 지원선 (80%↑ 기준)</strong></td>
               <td>${dept.cutProper.toFixed(2)}</td>
               <td class="${dept.scoreDiffProper >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.scoreDiffProper, 2)}</td>
               <td>${dept.pctProper.toFixed(2)}%</td>
               <td class="${dept.pctMargin >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.pctMargin, 3, "%p")}</td>
             </tr>
             <tr>
-              <td><strong>예상 지원선 (50~79%)</strong></td>
+              <td><strong>예상 지원선 (50~79% 기준)</strong></td>
               <td>${dept.cutExpected.toFixed(2)}</td>
               <td class="${dept.scoreDiffExpected >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.scoreDiffExpected, 2)}</td>
               <td>${dept.pctExpected.toFixed(2)}%</td>
               <td class="${dept.pctExpected - dept.myPct >= 0 ? "val-pos" : "val-neg"}">${fmtSigned(dept.pctExpected - dept.myPct, 3, "%p")}</td>
             </tr>
             <tr>
-              <td><strong>소신 지원선</strong></td>
+              <td><strong>소신 지원선 (20% 기준)</strong></td>
               <td>${dept.cutBold.toFixed(2)}</td>
               <td class="${dept.scoreDiffBold >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.scoreDiffBold, 2)}</td>
               <td>${dept.pctBold.toFixed(2)}%</td>
@@ -997,13 +1160,13 @@
     `;
 
     document.getElementById("modalFoot").innerHTML = `
-      <span style="font-size:12px; color:var(--text-muted);">2026.12.11 신규 엑셀 반영 · 전체 응시자 466,277명 기준</span>
+      <span style="font-size:12px; color:var(--text-muted);">${escapeHtml(DATA_META.snapshotLabel)} 분석표 · 전체 응시자 ${fmtInt(DATA_META.totalApplicants)}명 기준 (구간 분류 참고치)</span>
       <div style="display:flex; gap:8px;">
         <button type="button" class="btn" id="modalCloseBtn2">닫기</button>
         ${
-          canAdd
+          vm.canAdd
             ? `<button type="button" class="btn btn-primary" id="modalTogglePortfolioBtn">
-                ${isSelected ? `${dept.group}군 포트폴리오에서 빼기` : `+ ${dept.group}군 포트폴리오에 담기`}
+                ${vm.isSelected ? `${dept.group}군 포트폴리오에서 빼기` : `+ ${dept.group}군 포트폴리오에 담기`}
                </button>`
             : ""
         }
@@ -1046,7 +1209,7 @@
         return;
       }
       state.savedCombos.unshift({ savedAt: Date.now(), ids });
-      if (state.savedCombos.length > 8) state.savedCombos.pop();
+      if (state.savedCombos.length > MAX_SAVED_COMBOS) state.savedCombos.length = MAX_SAVED_COMBOS;
       persistSavedCombos();
       renderSavedCombos();
       showToast("현재 원서 조합을 브라우저에 저장했습니다.");
@@ -1061,10 +1224,100 @@
       });
     });
 
-    document.getElementById("searchInput").addEventListener("input", (e) => {
-      state.filters.search = e.target.value;
+    const debouncedSearch = debounce((val) => {
+      state.filters.search = val;
       renderTable();
+    }, 150);
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      const val = e.target.value;
+      if (val === "") {
+        state.filters.search = "";
+        renderTable();
+      } else {
+        debouncedSearch(val);
+      }
     });
+
+    // 로컬 저장 데이터(조합·일정·To-Do) JSON 백업/복원
+    const backupBtn = document.getElementById("btnBackupJson");
+    const restoreBtn = document.getElementById("btnRestoreJson");
+    const restoreInput = document.getElementById("restoreJsonInput");
+
+    if (backupBtn) {
+      backupBtn.addEventListener("click", () => {
+        const payload = {
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          dataSnapshotDate: DATA_META.snapshotDate,
+          savedCombos: state.savedCombos,
+          scheduleEvents: schedState.events,
+          scheduleTodos: schedState.todos
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `jungsi-2027-backup-${getTodayLocalStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("저장된 조합·일정·할 일을 JSON 파일로 백업했습니다.");
+      });
+    }
+
+    if (restoreBtn && restoreInput) {
+      restoreBtn.addEventListener("click", () => restoreInput.click());
+      restoreInput.addEventListener("change", (e) => {
+        const file = e.target.files && e.target.files[0];
+        restoreInput.value = "";
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || ""));
+            if (!parsed || typeof parsed !== "object") throw new Error("Invalid backup object");
+
+            let restoredParts = 0;
+            if (Array.isArray(parsed.savedCombos)) {
+              state.savedCombos = sanitizeSavedCombos(parsed.savedCombos);
+              persistSavedCombos();
+              renderSavedCombos();
+              restoredParts++;
+            }
+            if (Array.isArray(parsed.scheduleEvents)) {
+              const validEvents = sanitizeScheduleEvents(parsed.scheduleEvents);
+              if (validEvents.length > 0) {
+                schedState.events = validEvents;
+                saveJsonStorage(STORAGE_KEY_SCHED_EVENTS, schedState.events);
+                restoredParts++;
+              }
+            }
+            if (Array.isArray(parsed.scheduleTodos)) {
+              const validTodos = sanitizeScheduleTodos(parsed.scheduleTodos);
+              schedState.todos = validTodos;
+              saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
+              restoredParts++;
+            }
+
+            if (restoredParts === 0) {
+              showToast("복원할 수 있는 유효한 백업 항목이 없습니다.");
+              return;
+            }
+            renderSchedHeaderInfo();
+            if (schedState.viewMode === "calendar") renderSchedCalendar();
+            else renderSchedTimeline();
+            renderSchedSelectedPanel();
+            renderSchedTodos();
+            showToast("백업 파일에서 로컬 데이터를 안전하게 복원했습니다.");
+          } catch {
+            showToast("올바른 JSON 백업 파일이 아닙니다.");
+          }
+        };
+        reader.readAsText(file, "utf-8");
+      });
+    }
 
     document.getElementById("sortSelect").addEventListener("change", (e) => {
       state.filters.sort = e.target.value;
@@ -1115,14 +1368,78 @@
     return `${y}-${m}-${d}`;
   }
 
-  const SCHED_TODAY_STR = getTodayLocalStr();
+  function isValidIsoDate(val) {
+    if (typeof val !== "string" || !DATE_ISO_RE.test(val)) return false;
+    const [y, m, d] = val.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+  }
 
-  function loadJsonStorage(key, fallback) {
+  function sanitizeScheduleEvents(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const cleaned = [];
+    for (const ev of rawList) {
+      if (!ev || typeof ev !== "object") continue;
+      const id = typeof ev.id === "string" && ev.id.trim() ? ev.id.trim() : "";
+      const title = typeof ev.title === "string" ? ev.title.trim() : "";
+      if (!id || seen.has(id) || !title || !isValidIsoDate(ev.date)) continue;
+      const category = VALID_SCHED_CATS.includes(ev.category) ? ev.category : "personal";
+      seen.add(id);
+      cleaned.push({
+        id,
+        date: ev.date,
+        title,
+        time: typeof ev.time === "string" ? ev.time.trim() : "",
+        category,
+        desc: typeof ev.desc === "string" ? ev.desc.trim() : ""
+      });
+    }
+    return cleaned;
+  }
+
+  function sanitizeScheduleTodos(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const cleaned = [];
+    for (const t of rawList) {
+      if (!t || typeof t !== "object") continue;
+      const id = typeof t.id === "string" && t.id.trim() ? t.id.trim() : "";
+      const text = typeof t.text === "string" ? t.text.trim() : "";
+      if (!id || seen.has(id) || !text) continue;
+      const category = VALID_TODO_CATS.includes(t.category) ? t.category : "정시/기타";
+      const dueDate = isValidIsoDate(t.dueDate) ? t.dueDate : "";
+      seen.add(id);
+      cleaned.push({
+        id,
+        text,
+        category,
+        dueDate,
+        done: Boolean(t.done)
+      });
+    }
+    return cleaned;
+  }
+
+  function loadValidatedStorage(key, sanitizer, fallback) {
     try {
       const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(fallback));
+      if (!raw) return JSON.parse(JSON.stringify(fallback));
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error("Not array");
+      const cleaned = sanitizer(parsed);
+      if (cleaned.length !== parsed.length) {
+        localStorage.setItem(key, JSON.stringify(cleaned));
+      }
+      return cleaned;
     } catch {
-      return JSON.parse(JSON.stringify(fallback));
+      const copy = JSON.parse(JSON.stringify(fallback));
+      try {
+        localStorage.setItem(key, JSON.stringify(copy));
+      } catch {
+        // ignore
+      }
+      return copy;
     }
   }
 
@@ -1134,8 +1451,8 @@
     }
   }
 
-  function getInitialFocusYM() {
-    const [y, m] = SCHED_TODAY_STR.split("-").map(Number);
+  function getInitialFocusYM(todayStr) {
+    const [y, m] = todayStr.split("-").map(Number);
     // 2026-11 ~ 2027-02 범위 내면 현재 월, 아니면 2026년 12월 기본 표시
     const ymNum = y * 100 + m;
     if (ymNum >= 202611 && ymNum <= 202702) {
@@ -1144,18 +1461,54 @@
     return { year: 2026, month: 12 };
   }
 
-  const initYM = getInitialFocusYM();
+  const initialTodayStr = getTodayLocalStr();
+  const initYM = getInitialFocusYM(initialTodayStr);
   const schedState = {
+    todayStr: initialTodayStr,
     viewMode: "calendar", // calendar | timeline
     currentYear: initYM.year,
     currentMonth: initYM.month,
-    selectedDate: SCHED_TODAY_STR,
+    selectedDate: initialTodayStr,
     calFilter: "all",
     todoStatusFilter: "all", // all | active | done
     todoCatFilter: "all",
-    events: loadJsonStorage(STORAGE_KEY_SCHED_EVENTS, SCHEDULE_DEFAULT_EVENTS),
-    todos: loadJsonStorage(STORAGE_KEY_SCHED_TODOS, SCHEDULE_DEFAULT_TODOS)
+    events: loadValidatedStorage(STORAGE_KEY_SCHED_EVENTS, sanitizeScheduleEvents, SCHEDULE_DEFAULT_EVENTS),
+    todos: loadValidatedStorage(STORAGE_KEY_SCHED_TODOS, sanitizeScheduleTodos, SCHEDULE_DEFAULT_TODOS)
   };
+
+  let midnightTimerId = null;
+
+  function syncScheduleToday(forceRender = false) {
+    const latestToday = getTodayLocalStr();
+    const dateChanged = latestToday !== schedState.todayStr;
+    if (!dateChanged && !forceRender) return;
+
+    const prevToday = schedState.todayStr;
+    schedState.todayStr = latestToday;
+    if (dateChanged && schedState.selectedDate === prevToday) {
+      schedState.selectedDate = latestToday;
+      const [y, m] = latestToday.split("-").map(Number);
+      schedState.currentYear = y;
+      schedState.currentMonth = m;
+    }
+
+    renderSchedHeaderInfo();
+    if (schedState.viewMode === "calendar") renderSchedCalendar();
+    else renderSchedTimeline();
+    renderSchedSelectedPanel();
+    renderSchedTodos();
+  }
+
+  function scheduleMidnightRefresh() {
+    clearTimeout(midnightTimerId);
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    midnightTimerId = setTimeout(() => {
+      syncScheduleToday(true);
+      scheduleMidnightRefresh();
+    }, msUntilMidnight);
+  }
 
   function fmtKoreanDate(dateStr) {
     const [y, m, d] = dateStr.split("-").map(Number);
@@ -1171,7 +1524,7 @@
   }
 
   function calcSchedDday(targetStr) {
-    const [by, bm, bd] = SCHED_TODAY_STR.split("-").map(Number);
+    const [by, bm, bd] = schedState.todayStr.split("-").map(Number);
     const [ty, tm, td] = targetStr.split("-").map(Number);
     const base = new Date(by, bm - 1, bd);
     const target = new Date(ty, tm - 1, td);
@@ -1183,11 +1536,13 @@
   function renderSchedHeaderInfo() {
     const sub = document.getElementById("schedTodaySubtitle");
     if (sub) {
-      sub.innerHTML = `현재 기준일: <strong>${fmtKoreanDate(SCHED_TODAY_STR)}</strong> · 수능 성적 발표, 수시 발표·등록 및 정시 원서접수 집중 관리`;
+      sub.innerHTML =
+        `일정 기준일(오늘): <strong>${fmtKoreanDate(schedState.todayStr)}</strong> · ` +
+        `입시 데이터 기준일: <strong class="num">${escapeHtml(DATA_META.snapshotLabel)}</strong>`;
     }
     const todayBtn = document.getElementById("schedTodayBtn");
     if (todayBtn) {
-      todayBtn.textContent = `오늘 (${fmtShortDate(SCHED_TODAY_STR)})`;
+      todayBtn.textContent = `오늘 (${fmtShortDate(schedState.todayStr)})`;
     }
 
     const ddayWrap = document.getElementById("schedDdayBadges");
@@ -1269,7 +1624,7 @@
       }
 
       const dateStr = `${currentYear}-${String(currentMonth).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
-      const isToday = dateStr === SCHED_TODAY_STR;
+      const isToday = dateStr === schedState.todayStr;
       const isSelected = dateStr === selectedDate;
       const dow = i % 7;
 
@@ -1318,7 +1673,7 @@
   }
 
   function renderSchedTimeline() {
-    const { events, calFilter, selectedDate } = schedState;
+    const { events, calFilter, selectedDate, todayStr } = schedState;
     const wrap = document.getElementById("schedTimelineWrap");
 
     const sorted = events
@@ -1331,54 +1686,79 @@
       return;
     }
 
-    const grouped = {};
-    sorted.forEach((ev) => {
-      const [y, m] = ev.date.split("-");
-      const label = `${y}년 ${Number(m)}월`;
-      if (!grouped[label]) grouped[label] = [];
-      grouped[label].push(ev);
-    });
+    const renderGroupHtml = (list) => {
+      const grouped = {};
+      list.forEach((ev) => {
+        const [y, m] = ev.date.split("-");
+        const label = `${y}년 ${Number(m)}월`;
+        if (!grouped[label]) grouped[label] = [];
+        grouped[label].push(ev);
+      });
 
-    wrap.innerHTML = Object.entries(grouped)
-      .map(
-        ([monthLabel, items]) => `
-        <div>
-          <div class="sched-tl-month-head">
-            <span>${monthLabel}</span>
-            <span class="sched-tl-month-count num">${items.length}건</span>
-          </div>
-          <div class="sched-tl-list">
-            ${items
-              .map((ev) => {
-                const isPast = ev.date < SCHED_TODAY_STR;
-                const isSelected = ev.date === selectedDate;
-                const catLabel = SCHED_CAT_LABELS[ev.category] || "일정";
-                return `
-                  <div class="sched-tl-item ${isSelected ? "selected" : ""} ${isPast ? "past" : ""}" data-tl-date="${ev.date}">
-                    <div class="sched-tl-left">
-                      <div class="sched-tl-datebox num">
-                        <div class="sched-tl-date">${fmtShortDate(ev.date)}</div>
-                        <div class="sched-tl-dday">${calcSchedDday(ev.date)}</div>
-                      </div>
-                      <div class="sched-tl-info">
-                        <div class="sched-tl-meta">
-                          <span class="sched-event-pill sched-pill-${ev.category}">${catLabel}</span>
-                          ${ev.time ? `<span class="sched-tl-time">${escapeHtml(ev.time)}</span>` : ""}
+      return Object.entries(grouped)
+        .map(
+          ([monthLabel, items]) => `
+          <div>
+            <div class="sched-tl-month-head">
+              <span>${monthLabel}</span>
+              <span class="sched-tl-month-count num">${items.length}건</span>
+            </div>
+            <div class="sched-tl-list">
+              ${items
+                .map((ev) => {
+                  const isPast = ev.date < todayStr;
+                  const isSelected = ev.date === selectedDate;
+                  const catLabel = SCHED_CAT_LABELS[ev.category] || "일정";
+                  return `
+                    <div class="sched-tl-item ${isSelected ? "selected" : ""} ${isPast ? "past" : ""}" data-tl-date="${ev.date}">
+                      <div class="sched-tl-left">
+                        <div class="sched-tl-datebox num">
+                          <div class="sched-tl-date">${fmtShortDate(ev.date)}</div>
+                          <div class="sched-tl-dday">${calcSchedDday(ev.date)}</div>
                         </div>
-                        <div class="sched-tl-title">${escapeHtml(ev.title)}</div>
-                        ${ev.desc ? `<div class="sched-tl-desc">${escapeHtml(ev.desc)}</div>` : ""}
+                        <div class="sched-tl-info">
+                          <div class="sched-tl-meta">
+                            <span class="sched-event-pill sched-pill-${ev.category}">${catLabel}</span>
+                            ${ev.time ? `<span class="sched-tl-time">${escapeHtml(ev.time)}</span>` : ""}
+                          </div>
+                          <div class="sched-tl-title">${escapeHtml(ev.title)}</div>
+                          ${ev.desc ? `<div class="sched-tl-desc">${escapeHtml(ev.desc)}</div>` : ""}
+                        </div>
                       </div>
+                      <span style="color:var(--text-muted); font-size:12px; flex-shrink:0;">상세 ›</span>
                     </div>
-                    <span style="color:var(--text-muted); font-size:12px; flex-shrink:0;">상세 ›</span>
-                  </div>
-                `;
-              })
-              .join("")}
+                  `;
+                })
+                .join("")}
+            </div>
           </div>
-        </div>
-      `
-      )
-      .join("");
+        `
+        )
+        .join("");
+    };
+
+    const upcoming = sorted.filter((ev) => ev.date >= todayStr);
+    const past = sorted.filter((ev) => ev.date < todayStr);
+
+    let html = "";
+    if (upcoming.length > 0) {
+      html += renderGroupHtml(upcoming);
+    } else {
+      html += `<div class="sched-detail-empty">예정된 향후 일정이 없습니다.</div>`;
+    }
+
+    if (past.length > 0) {
+      html += `
+        <details class="sched-past-details">
+          <summary class="sched-past-summary">지난 일정 (${past.length}건)</summary>
+          <div class="sched-past-body">
+            ${renderGroupHtml(past)}
+          </div>
+        </details>
+      `;
+    }
+
+    wrap.innerHTML = html;
 
     wrap.querySelectorAll("[data-tl-date]").forEach((row) => {
       row.addEventListener("click", () => selectSchedDate(row.dataset.tlDate));
@@ -1467,7 +1847,7 @@
   }
 
   function renderSchedTodos() {
-    const { todos, todoStatusFilter, todoCatFilter } = schedState;
+    const { todos, todoStatusFilter, todoCatFilter, todayStr } = schedState;
     const total = todos.length;
     const completed = todos.filter((t) => t.done).length;
     const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
@@ -1489,23 +1869,48 @@
       return;
     }
 
-    listEl.innerHTML = filtered
-      .map(
-        (todo) => `
-      <div class="sched-todo-item ${todo.done ? "done" : ""}">
-        <input type="checkbox" ${todo.done ? "checked" : ""} data-todo-toggle="${todo.id}" aria-label="완료 체크" />
-        <div class="sched-todo-content">
-          <div class="sched-todo-tags">
-            <span class="sched-todo-cat-pill">${escapeHtml(todo.category)}</span>
-            ${todo.dueDate ? `<button type="button" class="sched-todo-date-btn num" data-todo-jump="${todo.dueDate}" title="해당 날짜로 이동">📅 ${fmtShortDate(todo.dueDate)}</button>` : ""}
+    const renderTodoItem = (todo) => {
+      const isPastDue = Boolean(todo.dueDate) && todo.dueDate < todayStr;
+      return `
+        <div class="sched-todo-item ${todo.done ? "done" : ""}">
+          <input type="checkbox" ${todo.done ? "checked" : ""} data-todo-toggle="${escapeHtml(todo.id)}" aria-label="완료 체크" />
+          <div class="sched-todo-content">
+            <div class="sched-todo-tags">
+              <span class="sched-todo-cat-pill">${escapeHtml(todo.category)}</span>
+              ${todo.dueDate ? `<button type="button" class="sched-todo-date-btn num" data-todo-jump="${todo.dueDate}" title="해당 날짜로 이동">📅 ${fmtShortDate(todo.dueDate)}</button>` : ""}
+              ${isPastDue && !todo.done ? `<span class="sched-overdue-pill">기한 경과</span>` : ""}
+            </div>
+            <p class="sched-todo-text">${escapeHtml(todo.text)}</p>
           </div>
-          <p class="sched-todo-text">${escapeHtml(todo.text)}</p>
+          <button type="button" class="sched-todo-del" data-todo-del="${escapeHtml(todo.id)}" title="삭제" aria-label="할 일 삭제">×</button>
         </div>
-        <button type="button" class="sched-todo-del" data-todo-del="${todo.id}" title="삭제" aria-label="할 일 삭제">×</button>
-      </div>
-    `
-      )
-      .join("");
+      `;
+    };
+
+    const upcomingTodos = filtered.filter((t) => !t.dueDate || t.dueDate >= todayStr);
+    const pastTodos = filtered.filter((t) => Boolean(t.dueDate) && t.dueDate < todayStr);
+
+    let html = "";
+    if (upcomingTodos.length > 0) {
+      html += upcomingTodos.map(renderTodoItem).join("");
+    }
+    if (pastTodos.length > 0) {
+      const uncheckedPast = pastTodos.filter((t) => !t.done).length;
+      const summaryLabel =
+        uncheckedPast > 0
+          ? `지난 기한 할 일 (${pastTodos.length}건 · 미완료 ${uncheckedPast}건)`
+          : `지난 기한 할 일 (${pastTodos.length}건 · 모두 완료)`;
+      html += `
+        <details class="sched-past-details" ${upcomingTodos.length === 0 ? "open" : ""}>
+          <summary class="sched-past-summary">${summaryLabel}</summary>
+          <div class="sched-past-body">
+            ${pastTodos.map(renderTodoItem).join("")}
+          </div>
+        </details>
+      `;
+    }
+
+    listEl.innerHTML = html;
 
     listEl.querySelectorAll("[data-todo-toggle]").forEach((chk) => {
       chk.addEventListener("change", () => toggleSchedTodo(chk.dataset.todoToggle));
@@ -1576,7 +1981,10 @@
       });
     });
 
-    document.getElementById("schedTodayBtn").addEventListener("click", () => jumpToSchedDate(SCHED_TODAY_STR));
+    document.getElementById("schedTodayBtn").addEventListener("click", () => {
+      syncScheduleToday();
+      jumpToSchedDate(schedState.todayStr);
+    });
 
     document.querySelectorAll("#schedCatFilters .sched-cat-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1684,6 +2092,17 @@
     renderSchedCalendar();
     renderSchedSelectedPanel();
     renderSchedTodos();
+    scheduleMidnightRefresh();
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        syncScheduleToday();
+        scheduleMidnightRefresh();
+      }
+    });
+    window.addEventListener("focus", () => {
+      syncScheduleToday();
+    });
   }
 
   function initMobileBottomNav() {
@@ -1729,9 +2148,11 @@
   }
 
   function init() {
+    renderMetaBindings();
     bindEvents();
     renderKpis();
     renderUnivBars();
+    renderStrategyGuide();
     applyPreset("plan-a");
     renderAllExplorer();
     initSchedulePlanner();

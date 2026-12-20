@@ -232,6 +232,13 @@ section[id] {
   font-size: 12.5px;
 }
 
+.legend-note {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
 .legend-item {
   display: inline-flex;
   align-items: center;
@@ -1429,6 +1436,71 @@ section[id] {
 
 .footer-note a:hover {
   text-decoration: underline;
+}
+
+.footer-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sched-past-details {
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  padding: 8px 10px;
+}
+
+.sched-past-summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  user-select: none;
+}
+
+.sched-past-summary::-webkit-details-marker {
+  display: none;
+}
+
+.sched-past-summary::after {
+  content: "펼치기 ▾";
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.sched-past-details[open] .sched-past-summary::after {
+  content: "접기 ▴";
+}
+
+.sched-past-body {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sched-overdue-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.sched-section-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  margin: 2px 0 4px;
 }
 
 /* ================= DETAIL MODAL ================= */

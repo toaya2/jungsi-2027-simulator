@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261211" />
+  <link rel="stylesheet" href="styles.css?v=20261220" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -20,12 +20,12 @@
       <div class="hero-top">
         <div class="brand-pill">
           <span class="brand-dot"></span>
-          <span>2027학년도 정시 전략 시뮬레이터 · 2026.12.11 신규 입시분석표 기준</span>
+          <span>2027학년도 정시 전략 시뮬레이터 · 데이터 기준일 <span data-bind="snapshotLabel"></span></span>
         </div>
         <nav class="hero-nav" aria-label="주요 섹션 이동">
           <a href="#simulator">원서 포트폴리오</a>
           <a href="#insights">군별 Top 5 &amp; 분포</a>
-          <a href="#explorer">130개 모집단위 탐색</a>
+          <a href="#explorer"><span data-bind="totalCount"></span>개 모집단위 탐색</a>
           <a href="#strategy">군별 전략·체크포인트</a>
           <a href="#schedule">수능 후 일정·To-Do</a>
         </nav>
@@ -35,18 +35,20 @@
         <div>
           <h1 class="hero-title">2027학년도 정시 전략</h1>
           <div class="hero-meta-badges">
-            <span class="meta-chip num">기준 수능: 2026.11.19</span>
-            <span class="meta-chip num">전체 응시자수: 466,277명</span>
-            <span class="meta-chip">예상점수 이상(50%↑) 130개 · 정원·5개년 입결 반영</span>
+            <span class="meta-chip num">기준 수능: <span data-bind="examDate"></span></span>
+            <span class="meta-chip num">데이터 기준일: <span data-bind="snapshotLabel"></span></span>
+            <span class="meta-chip num">전체 응시자수: <span data-bind="totalApplicants"></span>명</span>
+            <span class="meta-chip num">분석 대상: <span data-bind="totalCount"></span>개 모집단위</span>
           </div>
         </div>
 
-        <aside class="hero-legend" aria-label="합격 확률 색상 기준">
-          <div class="hero-legend-title">합격 가능성 등급 기준 (50%↑ 130개)</div>
+        <aside class="hero-legend" aria-label="분석 구간 기준">
+          <div class="hero-legend-title">분석표 지원선 구간 기준 (<span data-bind="totalCount"></span>개)</div>
           <div class="legend-items">
-            <span class="legend-item"><span class="swatch safe"></span>진한 녹색: 80%↑ (적정↑)</span>
-            <span class="legend-item"><span class="swatch fit"></span>연한 녹색: 50~79% (예상↑)</span>
+            <span class="legend-item"><span class="swatch safe"></span>진한 녹색: 적정 구간 (80%↑ 기준)</span>
+            <span class="legend-item"><span class="swatch fit"></span>연한 녹색: 예상 구간 (50~79% 기준)</span>
           </div>
+          <div class="legend-note">※ 실시간 합격 확률이 아닌 <span data-bind="snapshotLabel"></span> 분석표의 지원선(적정·예상점수) 구간 분류입니다.</div>
         </aside>
       </div>
     </div>
@@ -64,7 +66,7 @@
         <div>
           <h2 class="section-title">가·나·다군 3장 원서 조합 시뮬레이터</h2>
           <p class="section-desc">
-            추천 포트폴리오(플랜 A·B·C)를 불러오거나, 아래 130개 지원 가능 학과 리스트에서 <strong>+ 가/나/다군 담기</strong>를 눌러 나만의 조합을 구성하세요.
+            추천 포트폴리오(플랜 A·B·C)를 불러오거나, 아래 <span data-bind="totalCount"></span>개 지원 가능 학과 리스트에서 <strong>+ 가/나/다군 담기</strong>를 눌러 나만의 조합을 구성하세요.
           </p>
         </div>
         <div class="portfolio-actions">
@@ -93,7 +95,7 @@
         </div>
 
         <div class="saved-bar" id="savedCombosWrap" style="display: none;">
-          <div class="saved-bar-title">저장된 나만의 원서 조합 (클릭하여 불러오기)</div>
+          <div class="saved-bar-title" id="savedCombosTitle">저장된 나만의 원서 조합 (클릭하여 불러오기)</div>
           <div class="saved-list" id="savedCombosList"></div>
         </div>
       </div>
@@ -104,8 +106,8 @@
       <article class="section-card">
         <div class="section-header">
           <div>
-            <h2 class="section-title">군별 합격 확률 최상위 Top 5</h2>
-            <p class="section-desc">원본 이미지 기준 <code>적정누백 - 현재누백</code> 여유폭 순위</p>
+            <h2 class="section-title">군별 적정선 여유폭 최상위 Top 5</h2>
+            <p class="section-desc">분석표 기준 <code>적정누백 - 현재누백</code> 여유폭 순위</p>
           </div>
           <div class="mini-tabs" id="top5Tabs" role="tablist">
             <button type="button" class="mini-tab active" data-group="가">가군</button>
@@ -121,13 +123,13 @@
       <article class="section-card">
         <div class="section-header">
           <div>
-            <h2 class="section-title">6개 대학별 합격 가능성 분포</h2>
+            <h2 class="section-title">6개 대학별 분석 구간 분포</h2>
             <p class="section-desc">각 대학 막대를 클릭하면 하단 리스트가 해당 대학으로 필터링됩니다.</p>
           </div>
         </div>
         <div class="section-body">
           <div class="univ-bars" id="univBars"></div>
-          <div class="univ-bar-hint">※ 예상점수 이상(50%↑) 130개 모집단위 기준 (수시이월 6개 포함 · 2026.12.11 신규 엑셀 반영)</div>
+          <div class="univ-bar-hint" id="univBarHint"></div>
         </div>
       </article>
     </section>
@@ -159,7 +161,7 @@
             />
             <select id="sortSelect" class="sort-select" aria-label="정렬 기준">
               <option value="margin-desc">누백 여유폭 높은순</option>
-              <option value="tier-asc">합격확률 등급순</option>
+              <option value="tier-asc">분석 구간순</option>
               <option value="quota-desc">모집정원 많은순</option>
               <option value="diff-desc">적정점수 차이 높은순</option>
               <option value="mypct-asc">내 현재 누백 낮은순</option>
@@ -173,14 +175,14 @@
             <span class="chip-group-label">대학</span>
           </div>
           <div class="chip-group" id="statusFilterChips">
-            <span class="chip-group-label">합격확률</span>
+            <span class="chip-group-label">분석 구간</span>
           </div>
         </div>
       </div>
 
       <div class="table-meta-bar">
-        <span id="tableCountInfo">표시 중: 130개 모집단위</span>
-        <span>※ 신규 엑셀 기준 <strong>모집정원</strong>과 <code>전국등수 / 466,277명</code>을 함께 표시합니다.</span>
+        <span id="tableCountInfo"></span>
+        <span>※ <span data-bind="snapshotLabel"></span> 분석표 기준 <strong>모집정원</strong>과 <code>전국등수 / <span data-bind="totalApplicants"></span>명</code>을 함께 표시합니다.</span>
       </div>
 
       <div class="table-scroll">
@@ -189,7 +191,7 @@
             <tr>
               <th class="center">모집군</th>
               <th>대학 · 전공</th>
-              <th>합격확률</th>
+              <th>분석 구간</th>
               <th class="right">내 환산점수 (수능+내신)</th>
               <th class="right">2027 지원선 (적정 / 예상 / 소신)</th>
               <th class="right">누백 여유폭 (적정−현재)</th>
@@ -210,50 +212,16 @@
       <div class="section-header">
         <div>
           <h2 class="section-title">군별 핵심 지원 전략 &amp; 원서접수 전 체크포인트</h2>
-          <p class="section-desc">6개 대학 통합 분석 결과를 토대로 정리한 가·나·다군 운용 가이드입니다.</p>
+          <p class="section-desc">현재 로드된 <span data-bind="totalCount"></span>개 모집단위 데이터를 바탕으로 실시간 집계된 가·나·다군 운용 가이드입니다.</p>
         </div>
       </div>
       <div class="section-body">
-        <div class="guide-grid">
-          <div class="guide-box">
-            <h4><span class="group-pill group-가">가군</span> 공격·상향 카드 활용 (50개)</h4>
-            <p>
-              고려대 <strong>[교과] 전형 4개 학과(불어불문·서어서문·언어·역사교육, 예상권)</strong>와 성균관대 사회과학계열(196명)·의상학과(15명, 80%↑),
-              한양대(교육·국제·사학·철학·실내건축 80%↑), 중앙대·이화여대 주요 학과가 포진해 있습니다.
-              나·다군에 80%↑ 안전판을 두고 가군에서 고려대 [교과]나 선호 상위 학과에 도전하는 전략이 유효합니다.
-            </p>
-          </div>
-          <div class="guide-box">
-            <h4><span class="group-pill group-나">나군</span> 핵심 안정 마지노선 (63개)</h4>
-            <p>
-              성균관대(경영 77명·인문과학 168명·영상 15명), 중앙대 주요 학과, 이화여대(통합선발 인문 174명·자연 149명 등)에
-              <strong>진한 녹색(80%↑) 34개</strong>와 대형 모집단위가 집중되어 있습니다.
-              서강대 16개 모집단위(예상권)도 나군에 배치되어 있어 안정 확보와 핵심 지원 모두의 중심축 역할을 합니다.
-            </p>
-          </div>
-          <div class="guide-box">
-            <h4><span class="group-pill group-다">다군</span> 추합 변수 &amp; 든든한 보험 (11개)</h4>
-            <p>
-              <strong>중앙대 경영학부(경영학, 211명)</strong>과 <strong>이화여대 인공지능데이터사이언스학부/인문(22명, +0.42%p)</strong>이
-              다군 80%↑ 안정권으로 확보되어 있습니다. 나군에서 안정 카드를 이미 썼다면 다군에서는
-              이화여대 AI/자연(51명)·간호학부(29명), 한양인터칼리지(50명), 성균관대 글로벌경영·글로벌경제, 서강대 자유전공학부(예상권)로 눈높이를 올릴 수 있습니다.
-            </p>
-          </div>
+        <div class="guide-grid" id="strategyGuideGrid">
+          <!-- Populated dynamically from ADMISSION_DATA -->
         </div>
 
-        <div class="checkpoint-list">
-          <div class="checkpoint-item">
-            <strong>1. 모집정원 규모 &amp; 5개년 입결 변동성 확인</strong>
-            <span>고려대 [교과](4~7명)처럼 소수 정원 학과는 해마다 입결 등락 폭이 크므로, 학과 상세 모달의 최근 5개년(25~21) 합격권·상위70% 누백을 확인하고 대형 모집단위와 조합하세요.</span>
-          </div>
-          <div class="checkpoint-item">
-            <strong>2. 전공자율선택제(통합선발·자유전공) 적극 활용</strong>
-            <span>이화여대 통합선발(인문 174명·자연 149명, 나군 80%↑), 한양인터칼리지(50명, 다군), 서강대 자유전공학부(AI 36명·SCIENCE 25명, 다군)를 활용하면 대학 라인과 전공 유연성을 동시에 확보할 수 있습니다.</span>
-          </div>
-          <div class="checkpoint-item">
-            <strong>3. 수시 이월(6개) 확정 후 최종 정원 재점검</strong>
-            <span>성균관대 건축학과, 중앙대 산업보안/인문·유럽문화(독·러·프)·융합공학부 등 <code>수시이월</code> 표기 6개 학과와 전체 모집단위의 최종 정시 정원은 12월 말 수시 이월 발표 직후 반드시 재확인하세요.</span>
-          </div>
+        <div class="checkpoint-list" id="strategyCheckpointList">
+          <!-- Populated dynamically from ADMISSION_DATA -->
         </div>
       </div>
     </section>
@@ -415,10 +383,13 @@
 
     <footer class="footer-note">
       <div>
-        <strong>데이터 투명성 안내:</strong> 본 시뮬레이터는 2026.12.11 신규 업로드된 엑셀 입시분석표(전체 응시자 <strong>466,277명</strong> 기준 · 예상점수 이상 <strong>130개 모집단위</strong>, 모집정원 및 최근 5개년 입시결과 포함)만을 기준으로 제작되었습니다.
+        <strong>데이터 출처 및 산정 기준 안내:</strong> 입시 데이터는 <strong class="num" data-bind="snapshotLabel"></strong> 기준 실채점 입시분석표(전체 응시자 <strong class="num" data-bind="totalApplicants"></strong>명 · <strong class="num" data-bind="totalCount"></strong>개 모집단위)를 반영하며, <code>80%↑(적정 구간)</code>·<code>50~79%(예상 구간)</code> 표기는 실시간 개별 합격 확률이 아닌 분석표의 지원선(적정·예상점수) 구간 분류입니다. 일정·To-Do의 기준일은 브라우저의 현재 날짜로 자동 갱신됩니다.
       </div>
-      <div>
-        참고 가이드: <a href="https://www.youtube.com/watch?v=_3DNirxPCBk" target="_blank" rel="noopener noreferrer">2027 정시 지원전략 가이드북 (YouTube) ↗</a>
+      <div class="footer-tools">
+        <button type="button" class="btn btn-sm" id="btnBackupJson" title="저장된 조합·일정·To-Do를 JSON 파일로 백업">로컬 데이터 백업(JSON)</button>
+        <button type="button" class="btn btn-sm" id="btnRestoreJson" title="백업한 JSON 파일에서 복원">복원</button>
+        <input type="file" id="restoreJsonInput" accept="application/json,.json" style="display: none;" />
+        <a href="https://www.youtube.com/watch?v=_3DNirxPCBk" target="_blank" rel="noopener noreferrer">2027 정시 가이드 ↗</a>
       </div>
     </footer>
   </main>
@@ -524,7 +495,7 @@
     </a>
   </nav>
 
-  <script src="data.js?v=20261211"></script>
-  <script src="app.js?v=20261211"></script>
+  <script src="data.js?v=20261220"></script>
+  <script src="app.js?v=20261220"></script>
 </body>
 </html>
