@@ -161,9 +161,19 @@
       .replace(/"/g, "&quot;");
   }
 
-  function statusBadgeHtml(dept, compact = false) {
-    const label = compact ? dept.shortProbLabel : `${dept.probLabel} · ${dept.status}`;
-    return `<span class="status-badge status-${dept.tier}">${escapeHtml(label)}</span>`;
+  const TIER_TINY_LABEL = { safe: "적정", fit: "예상", bold: "소신" };
+
+  function statusBadgeHtml(dept, mode = false) {
+    let label;
+    if (mode === "tiny") {
+      label = TIER_TINY_LABEL[dept.tier] || dept.shortProbLabel;
+    } else if (mode) {
+      label = dept.shortProbLabel;
+    } else {
+      label = `${dept.probLabel} · ${dept.status}`;
+    }
+    const titleAttr = mode === "tiny" ? ` title="${escapeHtml(dept.probLabel)}"` : "";
+    return `<span class="status-badge status-${dept.tier}"${titleAttr}>${escapeHtml(label)}</span>`;
   }
 
   // 공통 ViewModel 및 포맷·렌더링 헬퍼 (슬롯 / 데스크톱 표 / 모바일 카드 / 상세 모달 공유)
@@ -1185,10 +1195,10 @@
 
     // 3. Status tier chips
     const tierOptions = [
-      { key: "ALL", label: "전체" },
-      { key: "safe", label: "적정 구간 (80%↑)" },
-      { key: "fit", label: "예상 구간 (50~79%)" },
-      { key: "bold", label: "소신 구간 (20~49%)" }
+      { key: "ALL", label: "전체", title: "전체 분석 구간" },
+      { key: "safe", label: "적정", title: "적정 구간 (80%↑ 기준)" },
+      { key: "fit", label: "예상", title: "예상 구간 (50~79% 기준)" },
+      { key: "bold", label: "소신", title: "소신 구간 (20~49% 기준)" }
     ];
     const statusChipsEl = document.getElementById("statusFilterChips");
     statusChipsEl.innerHTML =
@@ -1196,7 +1206,7 @@
       tierOptions
         .map(
           (t) => `
-        <button type="button" class="filter-chip ${state.filters.tier === t.key ? "active" : ""}" data-tier-chip="${t.key}">
+        <button type="button" class="filter-chip ${state.filters.tier === t.key ? "active" : ""}" data-tier-chip="${t.key}" title="${escapeHtml(t.title)}">
           ${t.label}
         </button>
       `
@@ -1262,7 +1272,7 @@
     const boldCnt = rows.filter((r) => r.tier === "bold").length;
     document.getElementById("tableCountInfo").innerHTML =
       `표시 중: <strong class="num">${rows.length}</strong>개 모집단위 ` +
-      `(적정 구간 <strong class="num" style="color:#14532d;">${safeCnt}</strong> · 예상 구간 <strong class="num" style="color:#047857;">${fitCnt}</strong> · 소신 구간 <strong class="num" style="color:#a16207;">${boldCnt}</strong>)`;
+      `(적정 <strong class="num" style="color:#14532d;">${safeCnt}</strong> · 예상 <strong class="num" style="color:#047857;">${fitCnt}</strong> · 소신 <strong class="num" style="color:#a16207;">${boldCnt}</strong>)`;
 
     if (rows.length === 0) {
       tbody.innerHTML = `
@@ -1305,7 +1315,7 @@
             </td>
             <td>
               <div class="status-cell">
-                ${statusBadgeHtml(d, true)}
+                ${statusBadgeHtml(d, "tiny")}
                 ${probChipHtml(d)}
               </div>
             </td>
@@ -1347,7 +1357,7 @@
                   ${vm.isSpecial ? `<span class="tag-special">${escapeHtml(d.univType)}</span>` : ""}
                 </div>
                 <span class="badge-stack">
-                  ${statusBadgeHtml(d, true)}
+                  ${statusBadgeHtml(d, "tiny")}
                   ${probChipHtml(d)}
                 </span>
               </div>
