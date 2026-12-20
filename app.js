@@ -2,6 +2,7 @@
   "use strict";
 
   const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
+  const STORAGE_KEY_ACTIVE_PORTFOLIO = "jungsi_2027_active_portfolio_v1";
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
@@ -95,6 +96,51 @@
       localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(state.savedCombos));
     } catch {
       // ignore storage quota errors
+    }
+  }
+
+  function persistActivePortfolio() {
+    try {
+      const payload = {
+        ids: {
+          "가": state.portfolio["가"] ? state.portfolio["가"].id : null,
+          "나": state.portfolio["나"] ? state.portfolio["나"].id : null,
+          "다": state.portfolio["다"] ? state.portfolio["다"].id : null
+        },
+        activePresetId: state.activePresetId || null
+      };
+      localStorage.setItem(STORAGE_KEY_ACTIVE_PORTFOLIO, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function loadActivePortfolio() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_ACTIVE_PORTFOLIO);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || !parsed.ids || typeof parsed.ids !== "object") {
+        localStorage.removeItem(STORAGE_KEY_ACTIVE_PORTFOLIO);
+        return null;
+      }
+      const portfolio = { "가": null, "나": null, "다": null };
+      for (const g of ["가", "나", "다"]) {
+        const val = parsed.ids[g];
+        if (typeof val === "string" && ADMISSION_BY_ID.has(val)) {
+          const dept = ADMISSION_BY_ID.get(val);
+          if (dept.group === g) portfolio[g] = dept;
+        }
+      }
+      const activePresetId = typeof parsed.activePresetId === "string" ? parsed.activePresetId : null;
+      return { portfolio, activePresetId };
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_ACTIVE_PORTFOLIO);
+      } catch {
+        // ignore
+      }
+      return null;
     }
   }
 
@@ -653,6 +699,7 @@
 
     renderDiagnostic();
     renderSavedCombos();
+    persistActivePortfolio();
   }
 
   function renderDiagnostic() {
@@ -1792,8 +1839,9 @@
       state.savedCombos.unshift({ savedAt: Date.now(), ids });
       if (state.savedCombos.length > MAX_SAVED_COMBOS) state.savedCombos.length = MAX_SAVED_COMBOS;
       persistSavedCombos();
+      persistActivePortfolio();
       renderSavedCombos();
-      showToast("현재 원서 조합을 브라우저에 저장했습니다.");
+      showToast("현재 원서 조합을 저장했으며, 다음 방문 시에도 기본으로 표시됩니다.");
     });
 
     document.querySelectorAll("#top5Tabs .mini-tab").forEach((btn) => {
@@ -3191,9 +3239,26 @@
     renderKpis();
     renderUnivBars();
     renderStrategyGuide();
-    const initialPresets = getActivePresets();
-    if (initialPresets.length) applyPreset(initialPresets[0].id);
-    else renderPortfolio();
+    const savedActive = loadActivePortfolio();
+    if (savedActive) {
+      state.portfolio = savedActive.portfolio;
+      state.activePresetId = savedActive.activePresetId;
+      const plans = getActivePresets();
+      const matched = savedActive.activePresetId && plans.find((p) => p.id === savedActive.activePresetId);
+      if (!matched) state.activePresetId = null;
+      renderPortfolio();
+    } else if (state.savedCombos.length > 0) {
+      const latest = state.savedCombos[0];
+      ["가", "나", "다"].forEach((g) => {
+        state.portfolio[g] = getDeptById(latest.ids[g]);
+      });
+      state.activePresetId = null;
+      renderPortfolio();
+    } else {
+      const initialPresets = getActivePresets();
+      if (initialPresets.length) applyPreset(initialPresets[0].id);
+      else renderPortfolio();
+    }
     renderAllExplorer();
     renderExcluded();
     initSchedulePlanner();
