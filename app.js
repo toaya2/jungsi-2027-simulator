@@ -195,6 +195,7 @@
       scoreText: dept.myScore.toFixed(2),
       scoreDiffText: fmtSigned(dept.scoreDiffProper, 2),
       pctMarginText: fmtSigned(dept.pctMargin, 2, "%p"),
+      pctRelShort: fmtSigned(Math.round(dept.pctMarginRel * 100), 0, "%"),
       pctRelText: `상대 ${fmtSigned(Math.round(dept.pctMarginRel * 100), 0, "%")}`,
       pctRangeText: `${dept.myPct.toFixed(2)}% → ${dept.pctProper.toFixed(2)}%`,
       rankRatioText: `${fmtInt(dept.rank)} / ${fmtInt(dept.totalApplicants)}`,
@@ -400,7 +401,7 @@
               <span class="preset-chip-prob prob-text-${probLevel(d.passProb)}">${fmtProb(d.passProb)}</span>
             </div>
             <div class="preset-chip-name"><strong>${escapeHtml(d.shortUniv)}</strong> ${escapeHtml(d.major)}</div>
-            <div class="preset-chip-meta num">정원 ${escapeHtml(d.quotaText)} · 여유폭 <span class="${d.pctMargin >= 0 ? "val-pos" : "val-neg"}">${fmtSigned(d.pctMargin, 2, "%p")}</span></div>
+            <div class="preset-chip-meta num">정원 ${escapeHtml(d.quotaText)} · 등수 여유 <span class="${d.pctMarginRel >= 0 ? "val-pos" : "val-neg"}">${fmtSigned(Math.round(d.pctMarginRel * 100), 0, "%")}</span></div>
           </li>`;
       })
       .join("");
@@ -533,9 +534,9 @@
                   </div>
                 </div>
                 <div>
-                  <div class="metric-box-label">누백 여유폭 (상대 위치)</div>
-                  <div class="metric-box-val ${vm.marginClass}">
-                    ${vm.pctMarginText}
+                  <div class="metric-box-label">등수 여유 (상대 위치)</div>
+                  <div class="metric-box-val ${vm.marginClass}" title="적정선 등수가 내 등수 대비 ${vm.pctRelShort} 위치 (${vm.pctRangeText} · ${vm.pctMarginText})">
+                    ${vm.pctRelShort}
                   </div>
                 </div>
                 <div>
@@ -612,6 +613,7 @@
     const fitCount = picked.filter((d) => d.tier === "fit").length;
     const boldCount = picked.filter((d) => d.tier === "bold").length;
     const avgMargin = picked.reduce((acc, d) => acc + d.pctMargin, 0) / picked.length;
+    const avgRelMargin = picked.reduce((acc, d) => acc + d.pctMarginRel, 0) / picked.length;
     const hasGyogwa = picked.some((d) => d.isGyogwa);
     const daPicked = picked.find((d) => d.group === "다");
     const belowLatestList = picked.filter((d) => d.pastStats.belowLatestPass);
@@ -776,10 +778,10 @@
           </span>
           <span class="diag-stat-sub">${weakest ? `${escapeHtml(weakest.shortUniv)} ${escapeHtml(weakest.major)} · 적정 대비 ${fmtSigned(weakest.scoreDiffProper, 2)}점` : "선택 카드 없음"}</span>
         </div>
-        <div class="diag-stat" title="전체 응시자 기준 적정누백 − 내 누백의 평균 (대학 간 상대 위치 참고용)">
-          <span class="diag-stat-label">평균 누백 여유폭 (상대 위치)</span>
-          <span class="diag-stat-val ${avgMargin >= 0 ? "val-pos" : "val-neg"}">${fmtSigned(avgMargin, 2, "%p")}</span>
-          <span class="diag-stat-sub">전체 ${fmtInt(DATA_META.totalApplicants)}명 기준 참고치</span>
+        <div class="diag-stat" title="적정누백 ÷ 내 누백 기준 평균 등수 여유 (평균 ${fmtSigned(avgMargin, 2, "%p")})">
+          <span class="diag-stat-label">평균 등수 여유 (상대 위치)</span>
+          <span class="diag-stat-val ${avgRelMargin >= 0 ? "val-pos" : "val-neg"}">${fmtSigned(Math.round(avgRelMargin * 100), 0, "%")}</span>
+          <span class="diag-stat-sub">적정선 대비 평균 상대 위치</span>
         </div>
       </div>
 
@@ -892,7 +894,7 @@
           ? `전국 ${fmtInt(d.rank)}등`
           : isProbMode
             ? `추정 ${fmtProb(d.passProb)}`
-            : fmtSigned(d.pctMargin, 2, "%p");
+            : vm.pctRelShort;
         const rightSecondary = isRankMode
           ? `상위 ${d.myPct.toFixed(3)}%`
           : isProbMode
@@ -902,7 +904,7 @@
         const subText = isRankMode
           ? `${d.shortProbLabel} · 추정 ${fmtProb(d.passProb)} · 정원 ${escapeHtml(d.quotaText)}`
           : isProbMode
-            ? `${d.shortProbLabel} · 정원 ${escapeHtml(d.quotaText)} · 여유폭 ${fmtSigned(d.pctMargin, 2, "%p")}`
+            ? `${d.shortProbLabel} · 정원 ${escapeHtml(d.quotaText)} · 등수 여유 ${vm.pctRelShort}`
             : `${d.shortProbLabel} · 추정 ${fmtProb(d.passProb)} · 정원 ${escapeHtml(d.quotaText)} · 내 점수 ${d.myScore.toFixed(2)} (${fmtSigned(d.scoreDiffProper, 2)})`;
 
         return `
@@ -1332,7 +1334,7 @@
               <div class="score-sub">적정누백 ${d.pctProper.toFixed(2)}% · 예상 ${d.pctExpected.toFixed(2)}%</div>
             </td>
             <td class="right num">
-              <div class="margin-val ${vm.marginClass}">${vm.pctMarginText} <span style="font-size:11px; font-weight:600;">(${vm.pctRelText})</span></div>
+              <div class="margin-val ${vm.marginClass}" title="적정선 등수가 내 등수 대비 ${vm.pctRelShort} 위치 (${vm.pctRangeText} · ${vm.pctMarginText})">${vm.pctRelShort}</div>
               <div class="margin-sub">${vm.pctRangeText}</div>
             </td>
             <td class="right num quota-cell">
@@ -1378,8 +1380,8 @@
                   </span>
                 </div>
                 <div class="mob-metric">
-                  <span class="mob-metric-label">누백 여유폭 (상대)</span>
-                  <span class="mob-metric-val ${vm.marginClass}">${vm.pctMarginText}</span>
+                  <span class="mob-metric-label">등수 여유 (상대)</span>
+                  <span class="mob-metric-val ${vm.marginClass}">${vm.pctRelShort}</span>
                 </div>
                 <div class="mob-metric">
                   <span class="mob-metric-label">적정 / 예상선</span>
@@ -1533,12 +1535,11 @@
           ${vm.boundaryBadgeHtml}
           ${vm.pastWarnBadgeHtml}
         </div>
-        <span class="num" style="font-size:13px; color:var(--text-secondary);">
-          누백 여유폭:
+        <span class="num" style="font-size:13px; color:var(--text-secondary);" title="적정누백 ÷ 내 누백 기준 (${vm.pctRangeText} · ${vm.pctMarginText})">
+          등수 여유(상대):
           <strong class="${vm.marginClass}" style="font-size:15px;">
-            ${fmtSigned(dept.pctMargin, 3, "%p")}
+            ${vm.pctRelShort}
           </strong>
-          <span class="${vm.marginClass}" style="font-size:12px;">(${vm.pctRelText})</span>
         </span>
       </div>
 
