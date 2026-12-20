@@ -2088,11 +2088,6 @@ section[id] {
 .footer-tier.tier-fit { background: var(--fit-soft); color: var(--fit-text); border-color: var(--fit-border); }
 .footer-tier.tier-bold { background: var(--bold-soft); color: var(--bold-text); border-color: var(--bold-border); }
 
-.footer-tools {
-  padding-top: 14px;
-  border-top: 1px solid var(--border-light);
-}
-
 .footer-note a {
   color: var(--accent);
   font-weight: 700;
@@ -2381,7 +2376,7 @@ section[id] {
 
 .schedule-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.95fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }

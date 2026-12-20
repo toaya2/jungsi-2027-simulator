@@ -3,13 +3,11 @@
 
   const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
-  const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v5";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
   const MAX_SAVED_COMBOS = 8;
   const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
   const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
-  const VALID_TODO_CATS = ["발표/등록", "정시/기타"];
 
   // 구버전 일정 localStorage 키 자동 이관 및 정리
   (function cleanupLegacyStorageKeys() {
@@ -22,9 +20,6 @@
       keysToRemove.forEach((k) => {
         if (k.endsWith("_events_v3") && !localStorage.getItem(STORAGE_KEY_SCHED_EVENTS)) {
           localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, localStorage.getItem(k));
-        }
-        if (k.endsWith("_todos_v3") && !localStorage.getItem(STORAGE_KEY_SCHED_TODOS)) {
-          localStorage.setItem(STORAGE_KEY_SCHED_TODOS, localStorage.getItem(k));
         }
         localStorage.removeItem(k);
       });
@@ -1834,7 +1829,7 @@
       }
     });
 
-    // 로컬 저장 데이터(조합·일정·To-Do) JSON 백업/복원
+    // 로컬 저장 데이터(조합·일정) JSON 백업/복원
     const backupBtn = document.getElementById("btnBackupJson");
     const restoreBtn = document.getElementById("btnRestoreJson");
     const restoreInput = document.getElementById("restoreJsonInput");
@@ -1846,8 +1841,7 @@
           exportedAt: new Date().toISOString(),
           dataSnapshotDate: DATA_META.snapshotDate,
           savedCombos: state.savedCombos,
-          scheduleEvents: schedState.events,
-          scheduleTodos: schedState.todos
+          scheduleEvents: schedState.events
         };
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
         const url = URL.createObjectURL(blob);
@@ -1858,7 +1852,7 @@
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
-        showToast("저장된 조합·일정·할 일을 JSON 파일로 백업했습니다.");
+        showToast("저장된 조합·일정을 JSON 파일로 백업했습니다.");
       });
     }
 
@@ -1889,12 +1883,6 @@
                 restoredParts++;
               }
             }
-            if (Array.isArray(parsed.scheduleTodos)) {
-              const validTodos = sanitizeScheduleTodos(parsed.scheduleTodos);
-              schedState.todos = validTodos;
-              saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
-              restoredParts++;
-            }
 
             if (restoredParts === 0) {
               showToast("복원할 수 있는 유효한 백업 항목이 없습니다.");
@@ -1904,7 +1892,6 @@
             if (schedState.viewMode === "calendar") renderSchedCalendar();
             else renderSchedTimeline();
             renderSchedSelectedPanel();
-            renderSchedTodos();
             showToast("백업 파일에서 로컬 데이터를 안전하게 복원했습니다.");
           } catch {
             showToast("올바른 JSON 백업 파일이 아닙니다.");
@@ -1947,7 +1934,7 @@
   }
 
   // =========================================================================
-  // SCHEDULE & TO-DO PLANNER MODULE (수능 후 일정 & 정시 To-Do)
+  // SCHEDULE PLANNER MODULE (수능 후 정시 일정)
   // =========================================================================
   const SCHED_CAT_LABELS = {
     suneung: "수능",
@@ -1989,29 +1976,6 @@
         time: typeof ev.time === "string" ? ev.time.trim() : "",
         category,
         desc: typeof ev.desc === "string" ? ev.desc.trim() : ""
-      });
-    }
-    return cleaned;
-  }
-
-  function sanitizeScheduleTodos(rawList) {
-    if (!Array.isArray(rawList)) return [];
-    const seen = new Set();
-    const cleaned = [];
-    for (const t of rawList) {
-      if (!t || typeof t !== "object") continue;
-      const id = typeof t.id === "string" && t.id.trim() ? t.id.trim() : "";
-      const text = typeof t.text === "string" ? t.text.trim() : "";
-      if (!id || seen.has(id) || !text) continue;
-      const category = VALID_TODO_CATS.includes(t.category) ? t.category : "정시/기타";
-      const dueDate = isValidIsoDate(t.dueDate) ? t.dueDate : "";
-      seen.add(id);
-      cleaned.push({
-        id,
-        text,
-        category,
-        dueDate,
-        done: Boolean(t.done)
       });
     }
     return cleaned;
@@ -2066,10 +2030,7 @@
     currentMonth: initYM.month,
     selectedDate: initialTodayStr,
     calFilter: "all",
-    todoStatusFilter: "all", // all | active | done
-    todoCatFilter: "all",
-    events: loadValidatedStorage(STORAGE_KEY_SCHED_EVENTS, sanitizeScheduleEvents, SCHEDULE_DEFAULT_EVENTS),
-    todos: loadValidatedStorage(STORAGE_KEY_SCHED_TODOS, sanitizeScheduleTodos, SCHEDULE_DEFAULT_TODOS)
+    events: loadValidatedStorage(STORAGE_KEY_SCHED_EVENTS, sanitizeScheduleEvents, SCHEDULE_DEFAULT_EVENTS)
   };
 
   let midnightTimerId = null;
@@ -2092,7 +2053,6 @@
     if (schedState.viewMode === "calendar") renderSchedCalendar();
     else renderSchedTimeline();
     renderSchedSelectedPanel();
-    renderSchedTodos();
   }
 
   function scheduleMidnightRefresh() {
@@ -2189,7 +2149,7 @@
       monthNav.style.display = "flex";
       calWrap.style.display = "block";
       timeWrap.style.display = "none";
-      helper.textContent = "날짜 클릭 시 상세 일정 및 연계 할 일 확인";
+      helper.textContent = "날짜 클릭 시 상세 일정 확인";
       renderSchedCalendar();
     } else {
       timeBtn.classList.add("active");
@@ -2373,12 +2333,11 @@
   }
 
   function renderSchedSelectedPanel() {
-    const { selectedDate, events, todos } = schedState;
+    const { selectedDate, events } = schedState;
     document.getElementById("schedSelectedDateTitle").textContent = `${fmtKoreanDate(selectedDate)} (${calcSchedDday(selectedDate)})`;
 
     const container = document.getElementById("schedSelectedDateBody");
     const dayEvents = events.filter((ev) => ev.date === selectedDate);
-    const dayTodos = todos.filter((t) => t.dueDate === selectedDate);
 
     let html = "";
     if (dayEvents.length === 0) {
@@ -2410,24 +2369,6 @@
         .join("");
     }
 
-    if (dayTodos.length > 0) {
-      html += `
-        <div class="sched-linked-todos">
-          <div class="sched-linked-title">이 날짜의 연계 To-Do (${dayTodos.length}건)</div>
-          ${dayTodos
-            .map(
-              (t) => `
-            <label class="sched-linked-row ${t.done ? "done" : ""}">
-              <input type="checkbox" ${t.done ? "checked" : ""} data-toggle-todo="${t.id}" />
-              <span>${escapeHtml(t.text)}</span>
-            </label>
-          `
-            )
-            .join("")}
-        </div>
-      `;
-    }
-
     container.innerHTML = html;
 
     container.querySelectorAll("[data-del-event]").forEach((btn) => {
@@ -2440,102 +2381,6 @@
         showToast("일정이 삭제되었습니다.");
       });
     });
-
-    container.querySelectorAll("[data-toggle-todo]").forEach((chk) => {
-      chk.addEventListener("change", () => toggleSchedTodo(chk.dataset.toggleTodo));
-    });
-  }
-
-  function renderSchedTodos() {
-    const { todos, todoStatusFilter, todoCatFilter, todayStr } = schedState;
-    const total = todos.length;
-    const completed = todos.filter((t) => t.done).length;
-    const pct = total === 0 ? 0 : Math.round((completed / total) * 100);
-
-    document.getElementById("schedTodoStatsBadge").textContent = `${completed} / ${total} 완료`;
-    document.getElementById("schedTodoPercent").textContent = `${pct}%`;
-    document.getElementById("schedTodoProgressBar").style.width = `${pct}%`;
-
-    const filtered = todos.filter((t) => {
-      if (todoStatusFilter === "active" && t.done) return false;
-      if (todoStatusFilter === "done" && !t.done) return false;
-      if (todoCatFilter !== "all" && t.category !== todoCatFilter) return false;
-      return true;
-    });
-
-    const listEl = document.getElementById("schedTodoList");
-    if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="sched-detail-empty" style="padding:18px 10px; font-size:12px;">조건에 맞는 할 일이 없습니다.</div>`;
-      return;
-    }
-
-    const renderTodoItem = (todo) => {
-      const isPastDue = Boolean(todo.dueDate) && todo.dueDate < todayStr;
-      return `
-        <div class="sched-todo-item ${todo.done ? "done" : ""}">
-          <input type="checkbox" ${todo.done ? "checked" : ""} data-todo-toggle="${escapeHtml(todo.id)}" aria-label="완료 체크" />
-          <div class="sched-todo-content">
-            <div class="sched-todo-tags">
-              <span class="sched-todo-cat-pill">${escapeHtml(todo.category)}</span>
-              ${todo.dueDate ? `<button type="button" class="sched-todo-date-btn num" data-todo-jump="${todo.dueDate}" title="해당 날짜로 이동">📅 ${fmtShortDate(todo.dueDate)}</button>` : ""}
-              ${isPastDue && !todo.done ? `<span class="sched-overdue-pill">기한 경과</span>` : ""}
-            </div>
-            <p class="sched-todo-text">${escapeHtml(todo.text)}</p>
-          </div>
-          <button type="button" class="sched-todo-del" data-todo-del="${escapeHtml(todo.id)}" title="삭제" aria-label="할 일 삭제">×</button>
-        </div>
-      `;
-    };
-
-    const upcomingTodos = filtered.filter((t) => !t.dueDate || t.dueDate >= todayStr);
-    const pastTodos = filtered.filter((t) => Boolean(t.dueDate) && t.dueDate < todayStr);
-
-    let html = "";
-    if (upcomingTodos.length > 0) {
-      html += upcomingTodos.map(renderTodoItem).join("");
-    }
-    if (pastTodos.length > 0) {
-      const uncheckedPast = pastTodos.filter((t) => !t.done).length;
-      const summaryLabel =
-        uncheckedPast > 0
-          ? `지난 기한 할 일 (${pastTodos.length}건 · 미완료 ${uncheckedPast}건)`
-          : `지난 기한 할 일 (${pastTodos.length}건 · 모두 완료)`;
-      html += `
-        <details class="sched-past-details" ${upcomingTodos.length === 0 ? "open" : ""}>
-          <summary class="sched-past-summary">${summaryLabel}</summary>
-          <div class="sched-past-body">
-            ${pastTodos.map(renderTodoItem).join("")}
-          </div>
-        </details>
-      `;
-    }
-
-    listEl.innerHTML = html;
-
-    listEl.querySelectorAll("[data-todo-toggle]").forEach((chk) => {
-      chk.addEventListener("change", () => toggleSchedTodo(chk.dataset.todoToggle));
-    });
-
-    listEl.querySelectorAll("[data-todo-jump]").forEach((btn) => {
-      btn.addEventListener("click", () => jumpToSchedDate(btn.dataset.todoJump));
-    });
-
-    listEl.querySelectorAll("[data-todo-del]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        schedState.todos = schedState.todos.filter((t) => t.id !== btn.dataset.todoDel);
-        saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
-        renderSchedTodos();
-        renderSchedSelectedPanel();
-        showToast("할 일이 삭제되었습니다.");
-      });
-    });
-  }
-
-  function toggleSchedTodo(id) {
-    schedState.todos = schedState.todos.map((t) => (t.id === id ? { ...t, done: !t.done } : t));
-    saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
-    renderSchedTodos();
-    renderSchedSelectedPanel();
   }
 
   function openSchedModal() {
@@ -2596,55 +2441,6 @@
       });
     });
 
-    document.getElementById("schedAddTodoForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const input = document.getElementById("schedTodoInput");
-      const text = input.value.trim();
-      if (!text) return;
-      const category = document.getElementById("schedTodoCat").value;
-      const dueDate = document.getElementById("schedTodoDue").value || "";
-
-      schedState.todos.unshift({
-        id: "todo-" + Date.now(),
-        text,
-        category,
-        dueDate,
-        done: false
-      });
-      saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
-      input.value = "";
-      document.getElementById("schedTodoDue").value = "";
-      renderSchedTodos();
-      renderSchedSelectedPanel();
-      showToast("새 할 일이 추가되었습니다.");
-    });
-
-    document.querySelectorAll("#schedTodoStatusTabs .sched-status-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        schedState.todoStatusFilter = btn.dataset.status;
-        document.querySelectorAll("#schedTodoStatusTabs .sched-status-btn").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderSchedTodos();
-      });
-    });
-
-    document.querySelectorAll("#schedTodoCatTabs .filter-chip").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        schedState.todoCatFilter = btn.dataset.todocat;
-        document.querySelectorAll("#schedTodoCatTabs .filter-chip").forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        renderSchedTodos();
-      });
-    });
-
-    document.getElementById("schedResetTodoBtn").addEventListener("click", () => {
-      schedState.todos = JSON.parse(JSON.stringify(SCHEDULE_DEFAULT_TODOS));
-      saveJsonStorage(STORAGE_KEY_SCHED_TODOS, schedState.todos);
-      renderSchedTodos();
-      renderSchedSelectedPanel();
-      showToast("수능후 시트 기반 초기 To-Do 목록으로 복원되었습니다.");
-    });
-
     document.getElementById("schedOpenAddModalBtn").addEventListener("click", openSchedModal);
     document.getElementById("schedPanelAddBtn").addEventListener("click", openSchedModal);
     document.getElementById("schedCloseModalBtn").addEventListener("click", closeSchedModal);
@@ -2691,7 +2487,6 @@
     renderSchedHeaderInfo();
     renderSchedCalendar();
     renderSchedSelectedPanel();
-    renderSchedTodos();
     scheduleMidnightRefresh();
 
     document.addEventListener("visibilitychange", () => {

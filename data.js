@@ -801,7 +801,7 @@ PRESET_PLANS.forEach((plan) => {
 // (UNIVERSITY_ORDER는 상단에서 동적 관리)
 
 // =========================================================================
-// 2026 수능 후 정시 일정 & To-Do 플래너 기본 데이터
+// 2026 수능 후 정시 일정 기본 데이터
 // =========================================================================
 const SCHEDULE_MILESTONES = [
   { label: "수능성적 발표", date: "2026-12-11", tone: "announce" },
@@ -824,9 +824,4 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-0107", date: "2027-01-07", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (4일차)" },
   { id: "ev-0108", date: "2027-01-08", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (5일차)" },
   { id: "ev-0109", date: "2027-01-09", title: "정시 접수", time: "마감일", category: "register", desc: "정시 모집 원서접수 마감 (6일차)" }
-];
-
-const SCHEDULE_DEFAULT_TODOS = [
-  { id: "td-6", text: "수능성적 발표 확인 및 성적통지표 발급 (12/11~12)", category: "발표/등록", dueDate: "2026-12-11", done: false },
-  { id: "td-11", text: "정시 접수 원서 작성 및 전형료 결제 완료 (1/4~1/9)", category: "정시/기타", dueDate: "2027-01-04", done: false }
 ];
