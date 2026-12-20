@@ -325,14 +325,12 @@ PRESET_PLANS.forEach((plan) => {
 const UNIVERSITY_ORDER = ["고려대", "서강대", "성균관대", "한양대", "중앙대", "이화여대"];
 
 // =========================================================================
-// 2026 수능 후 일정 & 정시 To-Do 플래너 기본 데이터
+// 2026 수능 후 정시 일정 & To-Do 플래너 기본 데이터
 // =========================================================================
 const SCHEDULE_MILESTONES = [
   { label: "수능성적 발표", date: "2026-12-11", tone: "announce" },
-  { label: "수시 발표", date: "2026-12-18", tone: "nonsul" },
-  { label: "수시 최초 등록", date: "2026-12-21", tone: "register" },
-  { label: "수시 최종 발표", date: "2026-12-29", tone: "suneung" },
-  { label: "정시 접수 시작", date: "2027-01-04", tone: "study" }
+  { label: "정시 접수 시작", date: "2027-01-04", tone: "study" },
+  { label: "정시 접수 마감", date: "2027-01-09", tone: "register" }
 ];
 
 const SCHEDULE_DEFAULT_EVENTS = [
@@ -341,17 +339,7 @@ const SCHEDULE_DEFAULT_EVENTS = [
 
   // 2026년 12월
   { id: "ev-1211", date: "2026-12-11", title: "수능성적 발표", time: "09:00", category: "announce", desc: "수능 성적통지표 발표 및 배부 (1일차)" },
-  { id: "ev-1212", date: "2026-12-12", title: "수능성적 발표", time: "종일", category: "announce", desc: "수능 성적 확인 및 수시 최저 충족 최종 점검 (2일차)" },
-  { id: "ev-1218", date: "2026-12-18", title: "수시 발표", time: "대학별 공지", category: "announce", desc: "수시 모집 합격자 발표" },
-  { id: "ev-1221", date: "2026-12-21", title: "수시 최초 등록", time: "09:00~16:00", category: "register", desc: "수시 최초 합격자 등록 및 예치금 납부" },
-  { id: "ev-1222", date: "2026-12-22", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (1일차)" },
-  { id: "ev-1223", date: "2026-12-23", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (2일차)" },
-  { id: "ev-1224", date: "2026-12-24", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (3일차)" },
-  { id: "ev-1225", date: "2026-12-25", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (4일차)" },
-  { id: "ev-1226", date: "2026-12-26", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (5일차)" },
-  { id: "ev-1227", date: "2026-12-27", title: "수시 충원", time: "전화/홈페이지", category: "register", desc: "수시 미등록 충원 합격 발표 및 등록 (6일차)" },
-  { id: "ev-1229", date: "2026-12-29", title: "수시 최종 발표", time: "대학별 공지", category: "announce", desc: "수시 모집 최종 충원 합격자 발표" },
-  { id: "ev-1230", date: "2026-12-30", title: "수시 최종 등록", time: "~16:00", category: "register", desc: "수시 최종 합격자 등록 마감일" },
+  { id: "ev-1212", date: "2026-12-12", title: "수능성적 발표", time: "종일", category: "announce", desc: "수능 성적 확인 및 정시 환산점수 최종 점검 (2일차)" },
 
   // 2027년 1월
   { id: "ev-0104", date: "2027-01-04", title: "정시 접수", time: "시작일", category: "register", desc: "정시 모집 원서접수 (1일차)" },
@@ -364,9 +352,5 @@ const SCHEDULE_DEFAULT_EVENTS = [
 
 const SCHEDULE_DEFAULT_TODOS = [
   { id: "td-6", text: "수능성적 발표 확인 및 성적통지표 발급 (12/11~12)", category: "발표/등록", dueDate: "2026-12-11", done: false },
-  { id: "td-7", text: "수시 발표 합격 여부 및 예비순위 조회", category: "발표/등록", dueDate: "2026-12-18", done: false },
-  { id: "td-8", text: "수시 최초 등록 예치금 납부 및 온라인 등록 확인", category: "발표/등록", dueDate: "2026-12-21", done: false },
-  { id: "td-9", text: "수시 충원 기간 전화 연락 대기 및 입학처 차수별 발표 확인 (12/22~27)", category: "발표/등록", dueDate: "2026-12-22", done: false },
-  { id: "td-10", text: "수시 최종 발표 확인 및 수시 최종 등록 완료 (12/29~30)", category: "발표/등록", dueDate: "2026-12-30", done: false },
   { id: "td-11", text: "정시 접수 원서 작성 및 전형료 결제 완료 (1/4~1/9)", category: "정시/기타", dueDate: "2027-01-04", done: false }
 ];

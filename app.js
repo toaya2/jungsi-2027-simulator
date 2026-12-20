@@ -2,8 +2,8 @@
   "use strict";
 
   const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
-  const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v4";
-  const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v4";
+  const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
+  const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v5";
   const MAX_SAVED_COMBOS = 8;
   const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
   const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
