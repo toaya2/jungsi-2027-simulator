@@ -224,6 +224,43 @@ function buildValidatedAdmissionData(records) {
     const pctMargin = Number((rec.pctProper - rec.myPct).toFixed(3));
     const quotaText = rec.group === "수시이월" ? "수시이월 (0명)" : `${rec.quota}명`;
 
+    // 원본 .xlsb 판정 기준(환산점수) vs 누백 표기(동점평균·0.01% 단위) 경계 불일치 여부
+    const isBoundaryMismatch =
+      (scoreDiffProper >= 0 && pctMargin < 0) ||
+      (scoreDiffProper < 0 && pctMargin >= 0);
+
+    // 만점 체계 차이를 보정한 정규화 지원선 위치 (예상선=0.0, 적정선=1.0, 적정 초과 > 1.0)
+    const spanExpProp = Math.max(rec.cutProper - rec.cutExpected, 0.5);
+    const spanBoldExp = Math.max(rec.cutExpected - rec.cutBold, 0.5);
+    let normalizedCutPos;
+    if (rec.myScore >= rec.cutProper) {
+      normalizedCutPos = 1 + (rec.myScore - rec.cutProper) / spanExpProp;
+    } else if (rec.myScore >= rec.cutExpected) {
+      normalizedCutPos = (rec.myScore - rec.cutExpected) / spanExpProp;
+    } else {
+      normalizedCutPos = -(rec.cutExpected - rec.myScore) / spanBoldExp;
+    }
+    normalizedCutPos = Number(normalizedCutPos.toFixed(4));
+
+    // 최근 5개년 과거 입시결과 대비 내 누백 교차 검증
+    const normPastPass = normalizePast(rec.pastPass);
+    const normPast70 = normalizePast(rec.past70);
+    const validPass = normPastPass.filter((v) => v !== null);
+    const valid70 = normPast70.filter((v) => v !== null);
+    const latestPass = normPastPass[0];
+    const pastStats = {
+      validYears: validPass.length,
+      passWithinCount: validPass.filter((v) => rec.myPct <= v).length,
+      valid70Years: valid70.length,
+      top70WithinCount: valid70.filter((v) => rec.myPct <= v).length,
+      latestPass,
+      belowLatestPass: latestPass !== null && rec.myPct > latestPass,
+      isSparsePast: validPass.length <= 2
+    };
+
+    const isGyogwa = String(rec.major || "").includes("[교과]");
+    const naesinKind = isGyogwa && rec.naesin > 0 ? "gyogwa" : rec.naesin > 0 ? "base" : "none";
+
     valid.push({
       id,
       univ: String(rec.univ || "").trim(),
@@ -239,9 +276,11 @@ function buildValidatedAdmissionData(records) {
       colorName: meta.colorName,
       suneung: rec.suneung,
       naesin: rec.naesin,
+      naesinKind,
       myScore: rec.myScore,
       myPct: rec.myPct,
       rank: rec.rank,
+      advantageRank: 1,
       totalApplicants: DATA_META.totalApplicants,
       quota: rec.quota,
       quotaText,
@@ -255,11 +294,24 @@ function buildValidatedAdmissionData(records) {
       scoreDiffExpected,
       scoreDiffBold,
       pctMargin,
-      pastPass: normalizePast(rec.pastPass),
-      past70: normalizePast(rec.past70),
-      isGyogwa: String(rec.major || "").includes("[교과]"),
+      isBoundaryMismatch,
+      normalizedCutPos,
+      pastPass: normPastPass,
+      past70: normPast70,
+      pastStats,
+      isGyogwa,
       sourceLabel: `${DATA_META.snapshotLabel} ${DATA_META.sourceLabel}`
     });
+  });
+
+  // 전체 모집단위 중 반영비율 유불리 순위(내 전체누백 오름차순 · 동점 공동순위)
+  const byAdvantage = valid.slice().sort((a, b) => a.myPct - b.myPct || a.rank - b.rank);
+  byAdvantage.forEach((item, idx) => {
+    if (idx > 0 && item.myPct === byAdvantage[idx - 1].myPct && item.rank === byAdvantage[idx - 1].rank) {
+      item.advantageRank = byAdvantage[idx - 1].advantageRank;
+    } else {
+      item.advantageRank = idx + 1;
+    }
   });
 
   if (warnings.length > 0) {

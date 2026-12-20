@@ -35,6 +35,7 @@
     portfolio: { "가": null, "나": null, "다": null },
     activePresetId: null,
     top5Group: "가",
+    top5Mode: "margin", // margin | rank
     filters: {
       group: "ALL",       // ALL | 가 | 나 | 다 | 수시이월
       univ: "ALL",        // ALL | 고려대 | 서강대 | 성균관대 | 한양대 | 중앙대 | 이화여대
@@ -138,11 +139,17 @@
   function buildDeptVm(dept) {
     const canAdd = ["가", "나", "다"].includes(dept.group);
     const isSelected = canAdd && state.portfolio[dept.group] && state.portfolio[dept.group].id === dept.id;
+    const boundaryBadgeHtml = dept.isBoundaryMismatch
+      ? `<span class="tag-boundary" title="환산점수는 적정선 미만(예상 구간)이나 동점자 평균·0.01% 단위 테이블 보정으로 누백 차이가 양수로 표기됨 · 최종 판정은 환산점수 기준">경계보정</span>`
+      : "";
+    const pastWarnBadgeHtml = dept.pastStats.belowLatestPass
+      ? `<span class="tag-warn-past" title="직전 25.11 수능 합격권(${dept.pastStats.latestPass.toFixed(2)}%)보다 내 전체누백(${dept.myPct.toFixed(3)}%)이 불리함">25.11↓</span>`
+      : "";
     return {
       canAdd,
       isSelected,
       groupLabel: `${dept.group}${canAdd ? "군" : ""}`,
-      marginClass: dept.pctMargin >= 0 ? "val-pos" : "val-neg",
+      marginClass: dept.isBoundaryMismatch ? "val-boundary" : dept.pctMargin >= 0 ? "val-pos" : "val-neg",
       diffClass: dept.scoreDiffProper >= 0 ? "val-pos" : "val-neg",
       scoreText: dept.myScore.toFixed(2),
       scoreDiffText: fmtSigned(dept.scoreDiffProper, 2),
@@ -150,6 +157,8 @@
       pctRangeText: `${dept.myPct.toFixed(2)}% → ${dept.pctProper.toFixed(2)}%`,
       rankRatioText: `${fmtInt(dept.rank)} / ${fmtInt(dept.totalApplicants)}`,
       isSpecial: dept.univType.startsWith("★"),
+      boundaryBadgeHtml,
+      pastWarnBadgeHtml,
       addBtnLabel: !canAdd ? "수시이월" : isSelected ? `${dept.group}군 담김 ✓` : `+ ${dept.group}군 담기`,
       gaugePct: computeCutGaugePercent(dept)
     };
@@ -399,6 +408,8 @@
                 <div class="slot-univ-line">
                   <span>${escapeHtml(dept.univ)}</span>
                   ${dept.isGyogwa ? `<span class="tag-gyogwa">내신 ${dept.naesin.toFixed(0)}점 반영</span>` : ""}
+                  ${vm.boundaryBadgeHtml}
+                  ${vm.pastWarnBadgeHtml}
                 </div>
                 <h3 class="slot-dept-title">${escapeHtml(dept.major)}</h3>
               </div>
@@ -491,40 +502,64 @@
 
     const safeCount = picked.filter((d) => d.tier === "safe").length;
     const fitCount = picked.filter((d) => d.tier === "fit").length;
-    const boldCount = picked.filter((d) => d.tier === "bold").length;
-    const riskCount = picked.filter((d) => d.tier === "risk" || d.tier === "excluded").length;
     const avgMargin = picked.reduce((acc, d) => acc + d.pctMargin, 0) / picked.length;
     const hasGyogwa = picked.some((d) => d.isGyogwa);
     const hasEwhaDa = picked.some((d) => d.shortUniv === "이화여대" && d.group === "다");
+    const belowLatestList = picked.filter((d) => d.pastStats.belowLatestPass);
+    const smallQuotaList = picked.filter((d) => d.quota > 0 && d.quota <= 7);
+    const sparsePastList = picked.filter((d) => d.pastStats.isSparsePast);
+    const boundaryList = picked.filter((d) => d.isBoundaryMismatch);
 
     let verdictLabel = "";
     let verdictClass = "";
     let advice = "";
 
-    if (riskCount > 0) {
-      verdictLabel = "위험 카드 포함 · 재조정 권장";
-      verdictClass = "verdict-warn";
-      advice = `소신점수 미만 또는 결격 카드가 ${riskCount}장 포함되어 있습니다. 실질 유효 원서 수를 확보하려면 소신 이상 학과로 교체를 권장합니다.`;
-    } else if (safeCount >= 2) {
+    if (safeCount >= 2) {
       verdictLabel = "초안정 · 이상적 공격-수비 구조";
       verdictClass = "verdict-strong";
-      advice = `80%↑ 진한 녹색 안정 카드를 ${safeCount}장 확보했습니다. 남은 ${3 - safeCount}장에서 목표 대학 상향·적정 도전을 하기에 가장 안정적인 구조입니다.`;
+      advice = `적정 구간(80%↑ 기준) 안정 카드를 ${safeCount}장 확보했습니다. 남은 ${Math.max(3 - safeCount, 0)}장에서 목표 대학·선호 학과를 노리기에 가장 안정적인 구조입니다.`;
     } else if (safeCount === 1 && fitCount >= 1) {
-      verdictLabel = "균형형 · 안정+적정 밸런스";
+      verdictLabel = "균형형 · 적정+예상 밸런스";
       verdictClass = "verdict-balanced";
-      advice = `진한 녹색(80%↑) 1장으로 안전판을 확보하고 적정권(50~79%) 카드를 조합한 균형 전략입니다.`;
-    } else if (safeCount === 1 && boldCount >= 1) {
-      verdictLabel = "공격형 · 1안정 + 상향 도전";
-      verdictClass = "verdict-aggressive";
-      advice = `안정 카드 1장에 소신권 상향을 조합했습니다. 안정 카드의 누백 여유폭이 충분한지(${Math.max(...picked.map((d) => d.pctMargin)).toFixed(2)}%p) 최종 점검하세요.`;
+      advice = `적정 구간(80%↑ 기준) 1장으로 안전판을 확보하고 예상 구간(50~79% 기준) 카드를 조합한 균형 전략입니다.`;
+    } else if (safeCount === 1) {
+      verdictLabel = "안정 카드 확보 · 추가 조합 구성";
+      verdictClass = "verdict-strong";
+      advice = `적정 구간(80%↑ 기준) 1장이 배치되어 있습니다. 나머지 군에 선호 학과를 추가해 3장 균형을 완성해 보세요.`;
     } else {
-      verdictLabel = "고위험 상향 조합 · 안전판 부족";
-      verdictClass = "verdict-warn";
-      advice = `진한 녹색(80%↑) 안정 카드가 0장입니다. 나군 또는 다군에 진한 녹색(80%↑) 보험 카드를 최소 1장 배치하는 것을 권장합니다.`;
+      verdictLabel = "예상권 집중 조합 · 안전판 보강 권장";
+      verdictClass = "verdict-aggressive";
+      advice = `선택한 카드가 모두 예상 구간(50~79% 기준)이며 적정 구간(80%↑) 안전판이 0장입니다. 나군 또는 다군에 적정 구간 카드를 최소 1장 배치하는 것을 권장합니다.`;
     }
 
     const extraNotes = [];
-    if (hasGyogwa) extraNotes.push("고려대 [교과] 전형 포함(내신 196.00점 반영 기준 확인 필요)");
+    if (belowLatestList.length > 0) {
+      extraNotes.push(
+        `직전 25.11 합격권 대비 내 누백 불리: ${belowLatestList
+          .map((d) => `${d.shortUniv} ${d.major}(내 ${d.myPct.toFixed(2)}% vs 작년 ${d.pastStats.latestPass.toFixed(2)}%)`)
+          .join(", ")}`
+      );
+    }
+    if (smallQuotaList.length > 0) {
+      extraNotes.push(
+        `정원 7명 이하 소수 학과(입결 변동 주의): ${smallQuotaList
+          .map((d) => `${d.shortUniv} ${d.major}(${d.quotaText})`)
+          .join(", ")}`
+      );
+    }
+    if (sparsePastList.length > 0) {
+      extraNotes.push(
+        `과거 입결 2년 이하 신설·변동 학과 포함: ${sparsePastList
+          .map((d) => `${d.shortUniv} ${d.major}`)
+          .join(", ")}`
+      );
+    }
+    if (boundaryList.length > 0) {
+      extraNotes.push(
+        `경계보정 학과(${boundaryList.map((d) => `${d.shortUniv} ${d.major}`).join(", ")})는 환산점수 기준 예상 구간으로 판정됨`
+      );
+    }
+    if (hasGyogwa) extraNotes.push("고려대 [교과] 실질 내신(196.00점) 반영 기준 확인 필요");
     if (hasEwhaDa) extraNotes.push("이화여대 다군 포함(원서 마감 직전 경쟁률·충원 변수 점검 권장)");
 
     panel.innerHTML = `
@@ -614,26 +649,50 @@
   // ================= INSIGHTS: TOP 5 & UNIV BARS =================
   function renderTop5() {
     const group = state.top5Group;
+    const isRankMode = state.top5Mode === "rank";
+
+    const titleEl = document.getElementById("top5Title");
+    const descEl = document.getElementById("top5Desc");
+    if (titleEl && descEl) {
+      if (isRankMode) {
+        titleEl.textContent = "군별 반영비율 유리 최상위 Top 5";
+        descEl.innerHTML = "같은 수능 성적 기준 <code>전체누백·전국등수</code>가 가장 높게 나오는 학과";
+      } else {
+        titleEl.textContent = "군별 적정선 여유폭 최상위 Top 5";
+        descEl.innerHTML = "분석표 기준 <code>적정 구간 우선 · 적정누백 - 현재누백</code> 여유폭 순위";
+      }
+    }
+
     const rows = ADMISSION_DATA.filter((d) => d.group === group && d.tier !== "excluded")
-      .sort((a, b) => b.pctMargin - a.pctMargin)
+      .sort((a, b) =>
+        isRankMode
+          ? a.myPct - b.myPct || a.rank - b.rank || b.pctMargin - a.pctMargin
+          : a.tierRank - b.tierRank || b.pctMargin - a.pctMargin
+      )
       .slice(0, 5);
 
     const listEl = document.getElementById("top5List");
     listEl.innerHTML = rows
       .map((d, idx) => {
-        const isAdded = state.portfolio[d.group] && state.portfolio[d.group].id === d.id;
+        const vm = buildDeptVm(d);
+        const isAdded = vm.isSelected;
+        const rightPrimary = isRankMode ? `전국 ${fmtInt(d.rank)}등` : fmtSigned(d.pctMargin, 2, "%p");
+        const rightSecondary = isRankMode ? `상위 ${d.myPct.toFixed(3)}%` : `${d.myPct.toFixed(2)}% → ${d.pctProper.toFixed(2)}%`;
+        const rightClass = isRankMode ? "val-pos" : vm.marginClass;
+        const subText = isRankMode
+          ? `${d.shortProbLabel} · 정원 ${escapeHtml(d.quotaText)} · 여유폭 ${fmtSigned(d.pctMargin, 2, "%p")}`
+          : `${d.shortProbLabel} · 정원 ${escapeHtml(d.quotaText)} · 내 점수 ${d.myScore.toFixed(2)} (${fmtSigned(d.scoreDiffProper, 2)})`;
+
         return `
           <div class="top5-item">
             <span class="rank-badge ${idx === 0 ? "top1" : ""} num">${idx + 1}</span>
             <div class="top5-main">
-              <div class="top5-name">${escapeHtml(d.shortUniv)} ${escapeHtml(d.major)}</div>
-              <div class="top5-sub num">
-                ${d.shortProbLabel} · 정원 ${escapeHtml(d.quotaText)} · 내 점수 ${d.myScore.toFixed(2)} (${fmtSigned(d.scoreDiffProper, 2)})
-              </div>
+              <div class="top5-name">${escapeHtml(d.shortUniv)} ${escapeHtml(d.major)} ${vm.boundaryBadgeHtml}</div>
+              <div class="top5-sub num">${subText}</div>
             </div>
             <div class="top5-margin num">
-              <div class="top5-margin-val">${fmtSigned(d.pctMargin, 2, "%p")}</div>
-              <div class="top5-margin-pct">${d.myPct.toFixed(2)}% → ${d.pctProper.toFixed(2)}%</div>
+              <div class="top5-margin-val ${rightClass}">${rightPrimary}</div>
+              <div class="top5-margin-pct">${rightSecondary}</div>
             </div>
             <button type="button" class="add-btn ${isAdded ? "added" : ""}" data-top5-add="${d.id}">
               ${isAdded ? "담김 ✓" : `+ ${d.group}군`}
@@ -767,6 +826,10 @@
         <strong>3. 수시 이월(${carryList.length}개) 확정 후 최종 정원 재점검</strong>
         <span>${escapeHtml(carryList.map((d) => `${d.shortUniv} ${d.major}`).join(", "))} 등 <code>수시이월</code> 표기 ${carryList.length}개 학과와 전체 최종 정원은 수시 이월 발표 직후 재확인하세요.</span>
       </div>
+      <div class="checkpoint-item">
+        <strong>4. 정적 분석표 한계 · 마감 직전 실시간 변수 점검</strong>
+        <span>현재 지원선은 <code>${escapeHtml(DATA_META.snapshotLabel)}</code> 기준 사전 산출 예측치(미달 없음 가정)입니다. 원서 마감 직전 실시간 경쟁률 쏠림(폭발/빵꾸)과 대학별 최종 탐구 변환표준점수 변경 여부를 반드시 함께 확인하세요.</span>
+      </div>
     `;
   }
 
@@ -868,6 +931,8 @@
       switch (sort) {
         case "margin-desc":
           return b.pctMargin - a.pctMargin || a.tierRank - b.tierRank;
+        case "normalized-desc":
+          return b.normalizedCutPos - a.normalizedCutPos || b.pctMargin - a.pctMargin;
         case "tier-asc":
           return a.tierRank - b.tierRank || b.pctMargin - a.pctMargin;
         case "quota-desc":
@@ -875,7 +940,7 @@
         case "diff-desc":
           return b.scoreDiffProper - a.scoreDiffProper;
         case "mypct-asc":
-          return a.myPct - b.myPct;
+          return a.myPct - b.myPct || a.rank - b.rank;
         case "name-asc":
           return a.univ.localeCompare(b.univ, "ko") || a.major.localeCompare(b.major, "ko");
         default:
@@ -931,6 +996,8 @@
                 <div class="cell-major">
                   <span>${escapeHtml(d.major)}</span>
                   ${d.isGyogwa ? `<span class="tag-gyogwa">교과(내신 ${d.naesin.toFixed(0)})</span>` : ""}
+                  ${vm.boundaryBadgeHtml}
+                  ${vm.pastWarnBadgeHtml}
                 </div>
               </div>
             </td>
@@ -978,6 +1045,8 @@
               <div class="mob-card-title-row">
                 <h3 class="mob-card-major">${escapeHtml(d.major)}</h3>
                 ${d.isGyogwa ? `<span class="tag-gyogwa">교과(${d.naesin.toFixed(0)})</span>` : ""}
+                ${vm.boundaryBadgeHtml}
+                ${vm.pastWarnBadgeHtml}
               </div>
 
               <div class="mob-card-metrics num">
@@ -1057,9 +1126,38 @@
     `;
     document.getElementById("modalTitle").textContent = dept.major;
 
+    const naesinLabel =
+      dept.naesinKind === "gyogwa"
+        ? "실질 교과 반영점수"
+        : dept.naesinKind === "base"
+          ? "환산식 기본점수 (내신란)"
+          : "내신 반영점수";
+    const naesinSub =
+      dept.naesinKind === "gyogwa"
+        ? "학생부 교과 성적 입력값 반영"
+        : dept.naesinKind === "base"
+          ? "대학 정시 공식 기본 가산분"
+          : "내신 미반영 (수능 100%)";
+
+    const renderPastCell = (val) => {
+      if (val === null) return `<td>-</td>`;
+      const isPass = dept.myPct <= val;
+      return `<td class="${isPass ? "past-cell-pass" : "past-cell-miss"}" title="내 누백 ${dept.myPct.toFixed(3)}% vs ${val.toFixed(2)}%">${val.toFixed(2)}% ${isPass ? "✓" : "✕"}</td>`;
+    };
+
+    const ps = dept.pastStats;
+    const pastSummaryText =
+      ps.validYears > 0
+        ? `내 누백(${dept.myPct.toFixed(2)}%) 기준 · 최근 <strong>${ps.validYears}개년</strong> 중 <strong>${ps.passWithinCount}회</strong> 합격권 이내 · <strong>${ps.top70WithinCount}회</strong> 상위 70% 이내`
+        : "최근 5개년 비교 가능한 과거 입시결과가 없습니다.";
+
     document.getElementById("modalBody").innerHTML = `
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-        ${statusBadgeHtml(dept, false)}
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+          ${statusBadgeHtml(dept, false)}
+          ${vm.boundaryBadgeHtml}
+          ${vm.pastWarnBadgeHtml}
+        </div>
         <span class="num" style="font-size:13px; color:var(--text-secondary);">
           누백 여유폭:
           <strong class="${vm.marginClass}" style="font-size:15px;">
@@ -1076,8 +1174,9 @@
           <div class="modal-kv-val">${dept.suneung.toFixed(2)}</div>
         </div>
         <div class="modal-kv">
-          <div class="modal-kv-label">내신 반영점수</div>
+          <div class="modal-kv-label">${naesinLabel}</div>
           <div class="modal-kv-val">${dept.naesin.toFixed(2)}</div>
+          <div class="modal-kv-sub">${naesinSub}</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">총점 (수능+내신)</div>
@@ -1086,10 +1185,12 @@
         <div class="modal-kv">
           <div class="modal-kv-label">내 전체 누적백분위</div>
           <div class="modal-kv-val">${dept.myPct.toFixed(3)}%</div>
+          <div class="modal-kv-sub">반영비율 유불리 ${ADMISSION_DATA.length}개 중 ${dept.advantageRank}위</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">전국등수 / 전체 응시자</div>
           <div class="modal-kv-val" style="font-size:14px;">${vm.rankRatioText}</div>
+          <div class="modal-kv-sub">동점제외 누백 기준 등수</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">모집정원</div>
@@ -1114,7 +1215,7 @@
               <td>${dept.cutProper.toFixed(2)}</td>
               <td class="${dept.scoreDiffProper >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.scoreDiffProper, 2)}</td>
               <td>${dept.pctProper.toFixed(2)}%</td>
-              <td class="${dept.pctMargin >= 0 ? "val-pos" : "val-neg"}" style="font-weight:700;">${fmtSigned(dept.pctMargin, 3, "%p")}</td>
+              <td class="${vm.marginClass}" style="font-weight:700;">${fmtSigned(dept.pctMargin, 3, "%p")}</td>
             </tr>
             <tr>
               <td><strong>예상 지원선 (50~79% 기준)</strong></td>
@@ -1135,7 +1236,15 @@
       </div>
 
       <div class="modal-past-section">
-        <div class="modal-past-title">최근 5개년 과거 입시결과 (전체응시자 누백 %)</div>
+        <div class="modal-past-title">최근 5개년 과거 입시결과 (전체응시자 누백 % · 내 누백 대비 통과 여부)</div>
+        <div class="past-summary-bar num">
+          <span>${pastSummaryText}</span>
+          ${
+            ps.belowLatestPass
+              ? `<span class="tag-warn-past">직전 25.11 합격권(${ps.latestPass.toFixed(2)}%) 미달 주의</span>`
+              : ""
+          }
+        </div>
         <div class="modal-table-wrap">
           <table class="modal-table num">
             <thead>
@@ -1147,15 +1256,24 @@
             <tbody>
               <tr>
                 <td><strong>합격권</strong></td>
-                ${dept.pastPass.map((v) => `<td>${v === null ? "-" : `${v.toFixed(2)}%`}</td>`).join("")}
+                ${dept.pastPass.map(renderPastCell).join("")}
               </tr>
               <tr>
                 <td><strong>상위 70%</strong></td>
-                ${dept.past70.map((v) => `<td>${v === null ? "-" : `${v.toFixed(2)}%`}</td>`).join("")}
+                ${dept.past70.map(renderPastCell).join("")}
               </tr>
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div class="modal-footnote">
+        ${
+          dept.isBoundaryMismatch
+            ? `<div class="footnote-alert">※ 경계보정 안내: 환산점수(${dept.myScore.toFixed(2)})가 적정선(${dept.cutProper.toFixed(2)})에 미세하게 미달해 <strong>예상 구간</strong>으로 판정되었으나, 0.01% 단위 누백 테이블의 동점자 평균 보정으로 누백 차이가 양수(${fmtSigned(dept.pctMargin, 3, "%p")})로 표기됩니다.</div>`
+            : ""
+        }
+        <div>※ 산출 기준: <strong>전체누백</strong>은 문·이과 전체(${fmtInt(DATA_META.totalApplicants)}명) 가중평균의 동점 포함·제외 평균값이며, <strong>전국등수</strong>는 동점제외 누백 기준이라 <code>누백 × 전체인원</code>과 소폭 차이가 날 수 있습니다. 최종 구간 판정은 환산점수 비교 기준입니다.</div>
       </div>
     `;
 
@@ -1220,6 +1338,15 @@
         document.querySelectorAll("#top5Tabs .mini-tab").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.top5Group = btn.dataset.group;
+        renderTop5();
+      });
+    });
+
+    document.querySelectorAll("#top5ModeTabs .mini-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#top5ModeTabs .mini-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.top5Mode = btn.dataset.mode;
         renderTop5();
       });
     });

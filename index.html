@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261220" />
+  <link rel="stylesheet" href="styles.css?v=20261220b" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -106,13 +106,19 @@
       <article class="section-card">
         <div class="section-header">
           <div>
-            <h2 class="section-title">군별 적정선 여유폭 최상위 Top 5</h2>
-            <p class="section-desc">분석표 기준 <code>적정누백 - 현재누백</code> 여유폭 순위</p>
+            <h2 class="section-title" id="top5Title">군별 적정선 여유폭 최상위 Top 5</h2>
+            <p class="section-desc" id="top5Desc">분석표 기준 <code>적정누백 - 현재누백</code> 여유폭 순위</p>
           </div>
-          <div class="mini-tabs" id="top5Tabs" role="tablist">
-            <button type="button" class="mini-tab active" data-group="가">가군</button>
-            <button type="button" class="mini-tab" data-group="나">나군</button>
-            <button type="button" class="mini-tab" data-group="다">다군</button>
+          <div class="top5-controls">
+            <div class="mini-tabs" id="top5ModeTabs" role="tablist" aria-label="Top 5 정렬 기준">
+              <button type="button" class="mini-tab active" data-mode="margin">적정 여유폭</button>
+              <button type="button" class="mini-tab" data-mode="rank">반영비율 유리</button>
+            </div>
+            <div class="mini-tabs" id="top5Tabs" role="tablist" aria-label="모집군 선택">
+              <button type="button" class="mini-tab active" data-group="가">가군</button>
+              <button type="button" class="mini-tab" data-group="나">나군</button>
+              <button type="button" class="mini-tab" data-group="다">다군</button>
+            </div>
           </div>
         </div>
         <div class="section-body">
@@ -161,10 +167,11 @@
             />
             <select id="sortSelect" class="sort-select" aria-label="정렬 기준">
               <option value="margin-desc">누백 여유폭 높은순</option>
+              <option value="normalized-desc">지원선 상대위치순 (만점 보정)</option>
               <option value="tier-asc">분석 구간순</option>
+              <option value="mypct-asc">내 누백 낮은순 (반영비율 유리순)</option>
               <option value="quota-desc">모집정원 많은순</option>
-              <option value="diff-desc">적정점수 차이 높은순</option>
-              <option value="mypct-asc">내 현재 누백 낮은순</option>
+              <option value="diff-desc">적정점수 차이순 (동일 대학 참고)</option>
               <option value="name-asc">대학·학과 가나다순</option>
             </select>
           </div>
@@ -495,7 +502,7 @@
     </a>
   </nav>
 
-  <script src="data.js?v=20261220"></script>
-  <script src="app.js?v=20261220"></script>
+  <script src="data.js?v=20261220b"></script>
+  <script src="app.js?v=20261220b"></script>
 </body>
 </html>
