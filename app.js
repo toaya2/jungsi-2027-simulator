@@ -4,6 +4,7 @@
   const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
   const STORAGE_KEY_SCHED_TODOS = "jungsi_2027_sched_todos_v5";
+  const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const MAX_SAVED_COMBOS = 8;
   const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
   const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
@@ -1428,7 +1429,12 @@
   function renderExcluded() {
     const panel = document.getElementById("excludedPanel");
     const body = document.getElementById("excludedBody");
-    if (!panel || !body || typeof EXCLUDED_DATA === "undefined" || EXCLUDED_DATA.length === 0) return;
+    if (!panel || !body) return;
+    if (typeof EXCLUDED_DATA === "undefined" || EXCLUDED_DATA.length === 0) {
+      panel.hidden = true;
+      body.innerHTML = "";
+      return;
+    }
     panel.hidden = false;
     document.getElementById("excludedCount").textContent = `${EXCLUDED_DATA.length}개`;
     const reasonOf = (d) => (d.status.startsWith("제외") ? d.status.replace(/^제외\(|\)$/g, "") : "소신점수 미만");
@@ -2672,10 +2678,344 @@
     updateActiveOnScroll();
   }
 
+  // ================= IN-BROWSER GOSEONG EXCEL (.XLSB) UPLOAD =================
+  const EXCEL_TARGET_UNIVS = {
+    이화여자대학교: { code: "EWHA", short: "이화여대" },
+    고려대학교: { code: "KU", short: "고려대" },
+    서강대학교: { code: "SGU", short: "서강대" },
+    성균관대학교: { code: "SKKU", short: "성균관대" },
+    중앙대학교: { code: "CAU", short: "중앙대" },
+    한양대학교: { code: "HYU", short: "한양대" }
+  };
+  const EXCEL_ADMIT_STATUSES = ["적정점수 이상", "예상점수 이상", "소신점수 이상"];
+  const SHEETJS_URLS = [
+    "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+    "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
+  ];
+  let sheetJsLoadPromise = null;
+
+  function loadSheetJs() {
+    if (window.XLSX && typeof window.XLSX.read === "function") {
+      return Promise.resolve(window.XLSX);
+    }
+    if (sheetJsLoadPromise) return sheetJsLoadPromise;
+
+    const loadScript = (url) =>
+      new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = url;
+        s.async = true;
+        s.onload = () => (window.XLSX ? resolve(window.XLSX) : reject(new Error("XLSX not found")));
+        s.onerror = () => reject(new Error(`Failed to load ${url}`));
+        document.head.appendChild(s);
+      });
+
+    sheetJsLoadPromise = SHEETJS_URLS.reduce(
+      (chain, url) => chain.catch(() => loadScript(url)),
+      Promise.reject()
+    ).catch((err) => {
+      sheetJsLoadPromise = null;
+      throw err;
+    });
+    return sheetJsLoadPromise;
+  }
+
+  function extractSnapshotDateFromName(fileName) {
+    const matches = String(fileName || "").match(/20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/g);
+    if (matches && matches.length > 0) {
+      const ymd = matches[matches.length - 1];
+      const y = ymd.slice(0, 4);
+      const m = ymd.slice(4, 6);
+      const d = ymd.slice(6, 8);
+      return { snapshotDate: `${y}-${m}-${d}`, snapshotLabel: `${y}.${m}.${d}` };
+    }
+    const today = getTodayLocalStr();
+    return { snapshotDate: today, snapshotLabel: today.replace(/-/g, ".") };
+  }
+
+  function parseGoseongWorkbook(arrayBuffer, fileName) {
+    const XLSX = window.XLSX;
+    const data = new Uint8Array(arrayBuffer);
+    let wb = XLSX.read(data, { type: "array", sheets: ["전체기준분석결과"] });
+    let sheetName = wb.Sheets["전체기준분석결과"] ? "전체기준분석결과" : null;
+    if (!sheetName) {
+      wb = XLSX.read(data, { type: "array" });
+      sheetName =
+        wb.SheetNames.find((n) => n === "전체기준분석결과") ||
+        wb.SheetNames.find((n) => n.includes("전체기준") && n.includes("분석결과")) ||
+        wb.SheetNames[0];
+    }
+    const ws = sheetName ? wb.Sheets[sheetName] : null;
+    if (!ws) throw new Error("'전체기준분석결과' 시트를 찾을 수 없습니다.");
+
+    const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+    let headerIdx = -1;
+    let univCol = 1;
+    for (let i = 0; i < Math.min(matrix.length, 20); i++) {
+      const row = matrix[i];
+      if (!Array.isArray(row)) continue;
+      const uIdx = row.findIndex((c) => String(c).trim() === "대학교");
+      const mIdx = row.findIndex((c) => String(c).trim() === "전공");
+      const sIdx = row.findIndex((c) => String(c).trim() === "합격가능성");
+      if (uIdx >= 0 && mIdx === uIdx + 1 && sIdx === uIdx + 2) {
+        headerIdx = i;
+        univCol = uIdx;
+        break;
+      }
+    }
+    if (headerIdx < 0) {
+      throw new Error("고속성장 분석결과 헤더(대학교·전공·합격가능성)를 찾지 못했습니다.");
+    }
+
+    const c = (offset) => univCol + offset;
+    const toNum = (v) => {
+      if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+      const s = String(v ?? "").replace(/,/g, "").trim();
+      return s === "" ? NaN : Number(s);
+    };
+    const r2 = (v) => Number(toNum(v).toFixed(2));
+    const r3 = (v) => Number(toNum(v).toFixed(3));
+    const toPastArr = (row, startCol) => {
+      const out = [];
+      for (let k = 0; k < 5; k++) {
+        const val = toNum(row[startCol + k]);
+        out.push(Number.isFinite(val) ? Number(val.toFixed(2)) : null);
+      }
+      return out;
+    };
+
+    const rawAdmitByStatus = { "적정점수 이상": [], "예상점수 이상": [], "소신점수 이상": [] };
+    const excludedRecords = [];
+    const seen = new Set();
+    let detectedTotalApplicants = null;
+
+    for (let i = headerIdx + 1; i < matrix.length; i++) {
+      const row = matrix[i];
+      if (!Array.isArray(row)) continue;
+      const univ = String(row[c(0)] ?? "").trim();
+      const uInfo = EXCEL_TARGET_UNIVS[univ];
+      if (!uInfo) continue;
+
+      const status = String(row[c(2)] ?? "").trim();
+      if (!status) continue;
+      const major = String(row[c(1)] ?? "").trim();
+      const group = String(row[c(25)] ?? "").trim();
+      if (!major || !group) continue;
+
+      const id = `${uInfo.code}-${major}-${group}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const univType = String(row[c(24)] ?? "").trim();
+      const quota = group === "수시이월" ? 0 : Math.round(toNum(row[c(26)]) || 0);
+      const rankParts = String(row[c(7)] ?? "").split(/[／/]/);
+      const rank = parseInt(String(rankParts[0] || "").replace(/,/g, "").trim(), 10) || 0;
+      if (!detectedTotalApplicants && rankParts[1]) {
+        const tot = parseInt(String(rankParts[1]).replace(/,/g, "").trim(), 10);
+        if (Number.isFinite(tot) && tot > 10000) detectedTotalApplicants = tot;
+      }
+
+      if (EXCEL_ADMIT_STATUSES.includes(status)) {
+        const rec = {
+          id,
+          univ,
+          shortUniv: uInfo.short,
+          univType,
+          major,
+          group,
+          status,
+          suneung: r2(row[c(3)]),
+          naesin: r2(row[c(4)]),
+          myScore: r2(row[c(5)]),
+          myPct: r3(row[c(6)]),
+          rank,
+          cutProper: r2(row[c(8)]),
+          cutExpected: r2(row[c(9)]),
+          cutBold: r2(row[c(10)]),
+          pctProper: r2(row[c(11)]),
+          pctExpected: r2(row[c(12)]),
+          pctBold: r2(row[c(13)]),
+          quota,
+          pastPass: toPastArr(row, c(14)),
+          past70: toPastArr(row, c(19))
+        };
+        if (Number.isFinite(rec.myScore) && Number.isFinite(rec.cutProper)) {
+          rawAdmitByStatus[status].push(rec);
+        }
+      } else {
+        const exc = {
+          id,
+          univ,
+          shortUniv: uInfo.short,
+          univType,
+          major,
+          group,
+          status,
+          myScore: r2(row[c(5)]),
+          myPct: r3(row[c(6)]),
+          cutProper: r2(row[c(8)]),
+          cutExpected: r2(row[c(9)]),
+          cutBold: r2(row[c(10)]),
+          pctBold: r2(row[c(13)]),
+          quota
+        };
+        if (Number.isFinite(exc.myScore) && Number.isFinite(exc.cutBold)) {
+          excludedRecords.push(exc);
+        }
+      }
+    }
+
+    const admitRecords = [
+      ...rawAdmitByStatus["적정점수 이상"],
+      ...rawAdmitByStatus["예상점수 이상"],
+      ...rawAdmitByStatus["소신점수 이상"]
+    ];
+
+    if (admitRecords.length === 0) {
+      throw new Error(
+        "대상 6개 대학의 지원 가능 데이터를 찾지 못했습니다. Excel에서 점수를 입력하고 저장한 .xlsb 파일인지 확인하세요."
+      );
+    }
+
+    const { snapshotDate, snapshotLabel } = extractSnapshotDateFromName(fileName);
+    return {
+      fileName: String(fileName || "업로드 파일"),
+      snapshotDate,
+      snapshotLabel,
+      totalApplicants: detectedTotalApplicants || DEFAULT_DATA_META.totalApplicants,
+      admitRecords,
+      excludedRecords
+    };
+  }
+
+  function updateUploadedSourceBadge(fileName) {
+    const badge = document.getElementById("uploadedSourceBadge");
+    const nameEl = document.getElementById("uploadedFileName");
+    if (!badge || !nameEl) return;
+    if (fileName) {
+      nameEl.textContent = fileName;
+      badge.hidden = false;
+    } else {
+      nameEl.textContent = "";
+      badge.hidden = true;
+    }
+  }
+
+  function refreshAllForDataset(keepPortfolio = true) {
+    if (keepPortfolio) {
+      ["가", "나", "다"].forEach((g) => {
+        const cur = state.portfolio[g];
+        state.portfolio[g] = cur ? getDeptById(cur.id) : null;
+      });
+      if (state.activePresetId) {
+        const preset = PRESET_PLANS.find((p) => p.id === state.activePresetId);
+        const validPreset =
+          preset && ["가", "나", "다"].every((g) => !preset.slotIds[g] || ADMISSION_BY_ID.has(preset.slotIds[g]));
+        if (!validPreset) state.activePresetId = null;
+      }
+    } else {
+      state.portfolio = { "가": null, "나": null, "다": null };
+      state.activePresetId = null;
+    }
+    state.savedCombos = loadSavedCombos();
+    renderMetaBindings();
+    renderDataValidationBanner();
+    renderKpis();
+    renderUnivBars();
+    renderStrategyGuide();
+    renderPortfolio();
+    renderAllExplorer();
+    renderExcluded();
+    renderTop5();
+    renderSchedHeaderInfo();
+  }
+
+  function restoreUploadedDatasetFromStorage() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY_UPLOADED_DATA);
+      if (!raw) return false;
+      const payload = JSON.parse(raw);
+      if (!payload || !Array.isArray(payload.admitRecords) || payload.admitRecords.length === 0) {
+        localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
+        return false;
+      }
+      applyRuntimeDataset(payload);
+      updateUploadedSourceBadge(payload.fileName || "업로드된 분석기");
+      return true;
+    } catch {
+      try {
+        localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
+      } catch {
+        // ignore
+      }
+      return false;
+    }
+  }
+
+  function bindExcelUploadEvents() {
+    const uploadBtn = document.getElementById("btnExcelUpload");
+    const uploadInput = document.getElementById("excelUploadInput");
+    const resetBtn = document.getElementById("btnResetUploadedData");
+
+    if (uploadBtn && uploadInput) {
+      uploadBtn.addEventListener("click", () => uploadInput.click());
+      uploadInput.addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        uploadInput.value = "";
+        if (!file) return;
+
+        const origLabel = uploadBtn.textContent;
+        uploadBtn.disabled = true;
+        uploadBtn.textContent = "분석 중…";
+        showToast("고속성장 엑셀을 브라우저에서 분석하는 중입니다…");
+
+        try {
+          await loadSheetJs();
+          const buf = await file.arrayBuffer();
+          const payload = parseGoseongWorkbook(buf, file.name);
+          applyRuntimeDataset(payload);
+          try {
+            localStorage.setItem(STORAGE_KEY_UPLOADED_DATA, JSON.stringify(payload));
+          } catch {
+            // ignore storage quota errors
+          }
+          updateUploadedSourceBadge(payload.fileName);
+          refreshAllForDataset(true);
+          showToast(
+            `${payload.fileName} 반영 완료 (${ADMISSION_DATA.length}개 모집단위 · 제외 ${EXCLUDED_DATA.length}개)`
+          );
+        } catch (err) {
+          console.error("[EXCEL_UPLOAD]", err);
+          showToast(err && err.message ? err.message : "엑셀 파일을 읽는 중 오류가 발생했습니다.");
+        } finally {
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = origLabel;
+        }
+      });
+    }
+
+    if (resetBtn) {
+      resetBtn.addEventListener("click", () => {
+        try {
+          localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
+        } catch {
+          // ignore
+        }
+        resetRuntimeDataset();
+        updateUploadedSourceBadge(null);
+        applyPreset("plan-a");
+        refreshAllForDataset(true);
+        showToast("기본 2026.12.11 분석표 데이터로 복원했습니다.");
+      });
+    }
+  }
+
   function init() {
+    restoreUploadedDatasetFromStorage();
     renderMetaBindings();
     renderDataValidationBanner();
     bindEvents();
+    bindExcelUploadEvents();
     renderKpis();
     renderUnivBars();
     renderStrategyGuide();

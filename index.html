@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261221" />
+  <link rel="stylesheet" href="styles.css?v=20261221h" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -24,6 +24,8 @@
           <a href="#explorer">대학/학과별</a>
           <a href="#strategy">군별 전략·체크포인트</a>
           <a href="#schedule">입시일정</a>
+          <button type="button" class="btn-export" id="btnExcelUpload" title="내 PC의 고속성장분석기(.xlsb) 파일을 브라우저 안에서 직접 불러옵니다 (서버 전송 없음)">고속성장 엑셀 업로드</button>
+          <input type="file" id="excelUploadInput" accept=".xlsb,.xlsx,.xlsm" style="display: none;" />
         </nav>
       </div>
 
@@ -51,6 +53,14 @@
       <span class="context-meta-item">
         <span class="context-meta-label">일정 기준일(오늘)</span>
         <strong id="contextTodayDate" class="num">불러오는 중…</strong>
+      </span>
+      <span class="context-meta-upload" id="uploadedSourceBadge" hidden>
+        <span class="context-meta-sep" aria-hidden="true">|</span>
+        <span class="context-meta-item">
+          <span class="context-meta-label is-upload">업로드 적용 중</span>
+          <strong id="uploadedFileName"></strong>
+          <button type="button" class="btn-reset-upload" id="btnResetUploadedData">기본 데이터 복원</button>
+        </span>
       </span>
     </div>
 
@@ -566,7 +576,7 @@
 
   <!-- 화면 편집 모드(?edit=1): app.js가 화면을 그리기 전 원본을 보관해야 하므로 data.js·app.js보다 먼저 로드 -->
   <script src="editor.js?v=20261220a"></script>
-  <script src="data.js?v=20261221"></script>
-  <script src="app.js?v=20261221g"></script>
+  <script src="data.js?v=20261221h"></script>
+  <script src="app.js?v=20261221h"></script>
 </body>
 </html>

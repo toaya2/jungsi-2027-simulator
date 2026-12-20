@@ -611,26 +611,62 @@ function buildValidatedAdmissionData(records) {
   return { data: valid, warnings, report };
 }
 
-const _builtAdmission = buildValidatedAdmissionData(RAW_ADMISSION_RECORDS);
-const ADMISSION_DATA = _builtAdmission.data;
-const DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
-const DATA_VALIDATION_REPORT = _builtAdmission.report;
+const DEFAULT_DATA_META = { ...DATA_META };
+
+function buildExcludedData(rawExcluded) {
+  return (Array.isArray(rawExcluded) ? rawExcluded : [])
+    .map((r) => {
+      const est = estimatePassProbability(r);
+      return {
+        ...r,
+        quotaText: r.group === "수시이월" ? "이월" : `${r.quota}명`,
+        gapToBold: Number((r.cutBold - r.myScore).toFixed(2)),
+        passProb: est ? est.prob : null
+      };
+    })
+    .sort((a, b) => (b.passProb ?? -1) - (a.passProb ?? -1) || a.gapToBold - b.gapToBold);
+}
+
+let _builtAdmission = buildValidatedAdmissionData(RAW_ADMISSION_RECORDS);
+let ADMISSION_DATA = _builtAdmission.data;
+let DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
+let DATA_VALIDATION_REPORT = _builtAdmission.report;
 
 // 제외 학과 참고 목록 (소신점수 미만 · 결격) — 추정 합격확률 높은 순
-const EXCLUDED_DATA = (Array.isArray(typeof RAW_EXCLUDED_RECORDS === "undefined" ? null : RAW_EXCLUDED_RECORDS) ? RAW_EXCLUDED_RECORDS : [])
-  .map((r) => {
-    const est = estimatePassProbability(r);
-    return {
-      ...r,
-      quotaText: r.group === "수시이월" ? "이월" : `${r.quota}명`,
-      gapToBold: Number((r.cutBold - r.myScore).toFixed(2)),
-      passProb: est ? est.prob : null
-    };
-  })
-  .sort((a, b) => (b.passProb ?? -1) - (a.passProb ?? -1) || a.gapToBold - b.gapToBold);
+let EXCLUDED_DATA = buildExcludedData(typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS);
 
 // 빠른 O(1) 조회용 ID 맵
-const ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
+let ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
+
+// 런타임 데이터 교체 (브라우저 내 .xlsb 업로드용) 및 기본 스냅샷 복원
+function applyRuntimeDataset({ admitRecords, excludedRecords, snapshotDate, snapshotLabel, totalApplicants }) {
+  Object.assign(DATA_META, DEFAULT_DATA_META, {
+    snapshotDate: snapshotDate || DEFAULT_DATA_META.snapshotDate,
+    snapshotLabel: snapshotLabel || DEFAULT_DATA_META.snapshotLabel,
+    totalApplicants:
+      typeof totalApplicants === "number" && Number.isFinite(totalApplicants) && totalApplicants > 0
+        ? totalApplicants
+        : DEFAULT_DATA_META.totalApplicants
+  });
+  _builtAdmission = buildValidatedAdmissionData(admitRecords);
+  ADMISSION_DATA = _builtAdmission.data;
+  DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
+  DATA_VALIDATION_REPORT = _builtAdmission.report;
+  EXCLUDED_DATA = buildExcludedData(excludedRecords);
+  ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
+  return DATA_VALIDATION_REPORT;
+}
+
+function resetRuntimeDataset() {
+  Object.assign(DATA_META, DEFAULT_DATA_META);
+  _builtAdmission = buildValidatedAdmissionData(RAW_ADMISSION_RECORDS);
+  ADMISSION_DATA = _builtAdmission.data;
+  DATA_VALIDATION_WARNINGS = _builtAdmission.warnings;
+  DATA_VALIDATION_REPORT = _builtAdmission.report;
+  EXCLUDED_DATA = buildExcludedData(typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS);
+  ADMISSION_BY_ID = new Map(ADMISSION_DATA.map((d) => [d.id, d]));
+  return DATA_VALIDATION_REPORT;
+}
 
 // 추천 원서접수 포트폴리오 프리셋 (안정적 ID 직접 참조) · [교과] 전형 학과는 넣지 않음
 const PRESET_PLANS = [
