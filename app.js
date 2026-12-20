@@ -854,17 +854,13 @@
     const isProbMode = mode === "prob";
 
     const titleEl = document.getElementById("top5Title");
-    const descEl = document.getElementById("top5Desc");
-    if (titleEl && descEl) {
+    if (titleEl) {
       if (isRankMode) {
         titleEl.textContent = "군별 반영비율 유리 최상위 Top 5";
-        descEl.innerHTML = "전체 응시자 기준 <code>전체누백·전국등수</code> 상대 위치 순위 (대학별 합격선 판정값과 별개)";
       } else if (isProbMode) {
         titleEl.textContent = "군별 추정 합격확률 최상위 Top 5";
-        descEl.innerHTML = "지원선(<code>적정 80%·예상 50%·소신 20%</code>)에 표준정규 <code>Φ(z)</code>를 적용한 참고 추정치 순위 (정원 미반영)";
       } else {
         titleEl.textContent = "군별 적정선 여유폭 최상위 Top 5";
-        descEl.innerHTML = "<code>적정 구간 우선 · 적정누백 ÷ 현재누백</code> 전체 상대 여유폭 순위 (판정 기준=대학 환산점수)";
       }
     }
 
