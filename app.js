@@ -3,14 +3,15 @@
 
   const STORAGE_KEY_SAVED = "jungsi_2027_saved_combos_v5";
   const STORAGE_KEY_ACTIVE_PORTFOLIO = "jungsi_2027_active_portfolio_v1";
-  const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v5";
+  const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v6";
+  const STORAGE_KEY_SCHED_EVENTS_V5 = "jungsi_2027_sched_events_v5";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
   const MAX_SAVED_COMBOS = 8;
   const DATE_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
   const VALID_SCHED_CATS = ["suneung", "announce", "register", "personal"];
 
-  // 구버전 일정 localStorage 키 자동 이관 및 정리
+  // 구버전 일정 localStorage 키 자동 이관 (개인 추가 일정 유지) 및 정리
   (function cleanupLegacyStorageKeys() {
     try {
       const keysToRemove = [];
@@ -19,11 +20,20 @@
         if (k && k.includes("_suneunghu_")) keysToRemove.push(k);
       }
       keysToRemove.forEach((k) => {
-        if (k.endsWith("_events_v3") && !localStorage.getItem(STORAGE_KEY_SCHED_EVENTS)) {
-          localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, localStorage.getItem(k));
-        }
         localStorage.removeItem(k);
       });
+
+      // v5 -> v6 이관: 새 기본 정시 발표·등록 일정을 반영하면서 사용자가 직접 추가한 custom-* 일정은 유지
+      const prevV5Raw = localStorage.getItem(STORAGE_KEY_SCHED_EVENTS_V5);
+      if (prevV5Raw && !localStorage.getItem(STORAGE_KEY_SCHED_EVENTS)) {
+        const prevEvents = JSON.parse(prevV5Raw);
+        const customOnly = Array.isArray(prevEvents)
+          ? prevEvents.filter((e) => e && typeof e.id === "string" && e.id.startsWith("custom-"))
+          : [];
+        const base = typeof SCHEDULE_DEFAULT_EVENTS !== "undefined" ? SCHEDULE_DEFAULT_EVENTS : [];
+        const merged = [...base, ...customOnly];
+        localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, JSON.stringify(merged));
+      }
     } catch {
       // ignore storage access errors
     }

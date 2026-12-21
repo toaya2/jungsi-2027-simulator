@@ -806,7 +806,9 @@ PRESET_PLANS.forEach((plan) => {
 const SCHEDULE_MILESTONES = [
   { label: "수능성적 발표", date: "2026-12-11", tone: "announce" },
   { label: "정시 접수 시작", date: "2027-01-04", tone: "study" },
-  { label: "정시 접수 마감", date: "2027-01-09", tone: "register" }
+  { label: "정시 접수 마감", date: "2027-01-09", tone: "register" },
+  { label: "정시 발표 마감", date: "2027-02-05", tone: "announce" },
+  { label: "정시 등록 시작", date: "2027-02-10", tone: "register" }
 ];
 
 const SCHEDULE_DEFAULT_EVENTS = [
@@ -823,5 +825,11 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-0106", date: "2027-01-06", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (3일차)" },
   { id: "ev-0107", date: "2027-01-07", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (4일차)" },
   { id: "ev-0108", date: "2027-01-08", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (5일차)" },
-  { id: "ev-0109", date: "2027-01-09", title: "정시 접수", time: "마감일", category: "register", desc: "정시 모집 원서접수 마감 (6일차)" }
+  { id: "ev-0109", date: "2027-01-09", title: "정시 접수", time: "마감일", category: "register", desc: "정시 모집 원서접수 마감 (6일차)" },
+
+  // 2027년 2월 (대교협 2027학년도 정시모집 기본일정)
+  { id: "ev-0205", date: "2027-02-05", title: "정시 최초 합격자 발표 마감", time: "~마감", category: "announce", desc: "정시모집 최초 합격자 발표 마감일 (대학별 발표일 상이 · 입학처 공지 확인)" },
+  { id: "ev-0210", date: "2027-02-10", title: "정시 최초 합격자 등록", time: "시작일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (1일차)" },
+  { id: "ev-0211", date: "2027-02-11", title: "정시 최초 합격자 등록", time: "종일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (2일차)" },
+  { id: "ev-0212", date: "2027-02-12", title: "정시 최초 합격자 등록", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" }
 ];
