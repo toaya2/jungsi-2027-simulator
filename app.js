@@ -1433,6 +1433,7 @@
                   ${d.isGyogwa ? `<span class="tag-gyogwa">교과(내신 ${d.naesin.toFixed(0)})</span>` : ""}
                   ${vm.boundaryBadgeHtml}
                   ${vm.pastWarnBadgeHtml}
+                  <span class="row-detail-hint" aria-hidden="true">›</span>
                 </div>
               </div>
             </td>
