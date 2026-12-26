@@ -3502,6 +3502,8 @@ section[id] {
 
   /* Schedule & To-Do mobile */
   .sched-dday-strip {
+    min-width: 0;
+    max-width: 100%;
     flex-wrap: nowrap;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;

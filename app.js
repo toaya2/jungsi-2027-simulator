@@ -176,14 +176,6 @@
   }
 
   // 추정 합격확률 표기 (극단값은 99%↑ / 1%↓로 묶어 과도한 정밀도 표시를 피함)
-  function fmtProb(p) {
-    if (typeof p !== "number" || !Number.isFinite(p)) return "-";
-    if (p >= PROB_DISPLAY_MAX) return "99%↑";
-    if (p <= PROB_DISPLAY_MIN) return "1%↓";
-    // 내림 표기: 구간 라벨(80%↑ · 50~79% · 20~49%)과 경계에서 어긋나지 않도록 (예: 49.7% → 49%)
-    return `${Math.floor(p * 100 + 1e-9)}%`;
-  }
-
   function probLevel(p) {
     if (typeof p !== "number") return "na";
     if (p >= 0.8) return "hi";
@@ -1935,7 +1927,7 @@
               restoredParts++;
             }
             if (Array.isArray(parsed.scheduleEvents)) {
-              const validEvents = sanitizeScheduleEvents(parsed.scheduleEvents);
+              const validEvents = replaceRetiredEvents(sanitizeScheduleEvents(parsed.scheduleEvents));
               if (validEvents.length > 0) {
                 schedState.events = validEvents;
                 saveJsonStorage(STORAGE_KEY_SCHED_EVENTS, schedState.events);
@@ -2089,7 +2081,9 @@
     currentMonth: initYM.month,
     selectedDate: initialTodayStr,
     calFilter: "all",
-    events: loadValidatedStorage(STORAGE_KEY_SCHED_EVENTS, sanitizeScheduleEvents, SCHEDULE_DEFAULT_EVENTS)
+    events: replaceRetiredEvents(
+      loadValidatedStorage(STORAGE_KEY_SCHED_EVENTS, sanitizeScheduleEvents, SCHEDULE_DEFAULT_EVENTS)
+    )
   };
 
   let midnightTimerId = null;
