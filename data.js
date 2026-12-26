@@ -393,6 +393,15 @@ function deriveStatusFromScore({ myScore, cutProper, cutExpected, cutBold }) {
   return "소신점수 미만";
 }
 
+// 내림 표기: 구간 라벨(80%↑ · 50~79% · 20~49%)과 경계에서 어긋나지 않도록 (예: 49.7% → 49%)
+// 1e-4는 normalCdf 근사 오차(< 1.5e-7) 보정: 소신선과 같은 점수가 19%로 내려가지 않게 합니다.
+function fmtProb(p) {
+  if (typeof p !== "number" || !Number.isFinite(p)) return "-";
+  if (p >= PROB_DISPLAY_MAX) return "99%↑";
+  if (p <= PROB_DISPLAY_MIN) return "1%↓";
+  return `${Math.floor(p * 100 + 1e-4)}%`;
+}
+
 function estimatePassProbability({ myScore, cutProper, cutExpected, cutBold }) {
   const spanUpper = cutProper - cutExpected;
   const spanLower = cutExpected - cutBold;
@@ -806,7 +815,8 @@ PRESET_PLANS.forEach((plan) => {
 const SCHEDULE_MILESTONES = [
   { label: "수능성적 발표", date: "2026-12-11", tone: "announce" },
   { label: "정시 접수 시작", date: "2027-01-04", tone: "study" },
-  { label: "정시 접수 마감", date: "2027-01-09", tone: "register" },
+  { label: "첫 접수 마감 (고려·이화)", date: "2027-01-06", tone: "register" },
+  { label: "접수 마감 (서강·성균관·한양·중앙)", date: "2027-01-07", tone: "register" },
   { label: "정시 발표 마감", date: "2027-02-05", tone: "announce" },
   { label: "정시 등록 시작", date: "2027-02-10", tone: "register" }
 ];
@@ -820,12 +830,14 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-1212", date: "2026-12-12", title: "수능성적 발표", time: "종일", category: "announce", desc: "수능 성적 확인 및 정시 환산점수 최종 점검 (2일차)" },
 
   // 2027년 1월
-  { id: "ev-0104", date: "2027-01-04", title: "정시 접수", time: "시작일", category: "register", desc: "정시 모집 원서접수 (1일차)" },
-  { id: "ev-0105", date: "2027-01-05", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (2일차)" },
-  { id: "ev-0106", date: "2027-01-06", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (3일차)" },
-  { id: "ev-0107", date: "2027-01-07", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (4일차)" },
-  { id: "ev-0108", date: "2027-01-08", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (5일차)" },
-  { id: "ev-0109", date: "2027-01-09", title: "정시 접수", time: "마감일", category: "register", desc: "정시 모집 원서접수 마감 (6일차)" },
+  // 원서접수는 대교협 기본일정(1.4~1.7 중 3일 이상) 안에서 대학마다 마감이 다릅니다.
+  // 출처: https://www.kcue.or.kr/_upload/news/2025/04/30/application_25d9ccd90388d6ba316a2c7d398ff944.pdf
+  //       고려대 정시모집요강 https://oku.korea.ac.kr/attach/202609/1790733929908_0.pdf
+  //       대학별 마감시각 https://www.veritas-a.com/news/articleView.html?idxno=644239
+  { id: "ev-apply-0104", date: "2027-01-04", title: "정시 접수", time: "시작일", category: "register", desc: "정시 모집 원서접수 시작 (시작 시각은 대학별 요강 확인)" },
+  { id: "ev-apply-0105", date: "2027-01-05", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (2일차)" },
+  { id: "ev-apply-0106", date: "2027-01-06", title: "정시 접수 마감 (고려·이화)", time: "이화 17:00 · 고려 18:00", category: "register", desc: "이화여대 17:00, 고려대 18:00 원서접수 마감" },
+  { id: "ev-apply-0107", date: "2027-01-07", title: "정시 접수 마감 (서강·성균관·한양·중앙)", time: "18:00", category: "register", desc: "서강대·성균관대·한양대·중앙대 18:00 원서접수 마감. 대교협 기본일정상 마지막 날" },
 
   // 2027년 2월 (대교협 2027학년도 정시모집 기본일정)
   { id: "ev-0205", date: "2027-02-05", title: "정시 최초 합격자 발표 마감", time: "~마감", category: "announce", desc: "정시모집 최초 합격자 발표 마감일 (대학별 발표일 상이 · 입학처 공지 확인)" },
@@ -833,3 +845,14 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-0211", date: "2027-02-11", title: "정시 최초 합격자 등록", time: "종일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (2일차)" },
   { id: "ev-0212", date: "2027-02-12", title: "정시 최초 합격자 등록", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" }
 ];
+
+// 저장돼 있던 옛 접수 일정(1.4~1.9, 잘못된 마감일)을 현재 일정으로 교체. 직접 추가한 일정은 그대로 둡니다.
+const RETIRED_EVENT_IDS = ["ev-0104", "ev-0105", "ev-0106", "ev-0107", "ev-0108", "ev-0109"];
+
+function replaceRetiredEvents(events) {
+  const kept = events.filter((ev) => !RETIRED_EVENT_IDS.includes(ev.id));
+  if (kept.length === events.length) return events;
+  const have = new Set(kept.map((ev) => ev.id));
+  const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => ev.id.startsWith("ev-apply-") && !have.has(ev.id));
+  return kept.concat(fresh.map((ev) => ({ ...ev })));
+}
