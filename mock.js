@@ -1,0 +1,202 @@
+// 진학사 모의지원 현황: 사용자가 고른 모의지원 엑셀을 브라우저 안에서만 읽어 보여줍니다.
+// 저장소에는 등수 같은 개인 기록을 넣지 않습니다. 읽은 값은 이 브라우저(localStorage)에만 남습니다.
+(function (root) {
+  "use strict";
+
+  const STORAGE_KEY = "jungsi_2027_mock_apply_v1";
+  const DATE_COL = 11; // L열부터 날짜별 4칸(등수·추합끝·분석수·내위치)
+  const DATE_COUNT = 12;
+
+  const num = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const text = (v) => String(v ?? "").trim();
+  const serialToDate = (v) =>
+    num(v) === null ? "" : new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+
+  function judge(ratio, limits) {
+    if (ratio === null) return "";
+    const i = limits.findIndex((limit) => ratio <= limit);
+    return ["안정", "적정", "소신"][i] || "상향";
+  }
+
+  // 각 인자는 시트를 A1부터 읽은 2차원 배열
+  function parseMockRows(rows, guideRows = [], planRows = []) {
+    const limits = [0.8, 1, 1.8].map((d, i) => num(guideRows[7 + i]?.[2]) ?? d);
+    const dates = Array.from({ length: DATE_COUNT }, (_, i) => serialToDate(rows[2]?.[DATE_COL + i * 4]));
+    let group = "";
+    const depts = [];
+
+    rows.slice(4).forEach((r) => {
+      group = text(r[1]) || group;
+      const univ = text(r[2]);
+      const dept = text(r[3]);
+      if (!univ || !dept) return;
+
+      const quota = num(r[5]) ?? num(r[4]);
+      const addRate = num(r[7]) ?? 0;
+      const compete = num(r[6]);
+      const passers = quota === null ? null : quota * (1 + addRate);
+      const applicants = quota === null || compete === null ? null : quota * compete;
+
+      const history = [];
+      dates.forEach((date, i) => {
+        const [rank, last, sample] = [0, 1, 2].map((k) => num(r[DATE_COL + i * 4 + k]));
+        if (rank !== null && last !== null) history.push({ date, rank, last, sample, gap: last - rank });
+      });
+
+      const latest = history[history.length - 1] || null;
+      const prev = history[history.length - 2] || null;
+      const converted =
+        latest && latest.sample > 0 && applicants !== null ? (latest.rank * applicants) / latest.sample : null;
+      const actual = [63, 64, 65, 66, 67, 68].map((c) => num(r[c])).filter((v) => v !== null);
+
+      depts.push({
+        group,
+        univ,
+        dept,
+        latest,
+        history,
+        delta: latest && prev ? latest.gap - prev.gap : null,
+        verdict: latest && latest.last > 0 ? judge(latest.rank / latest.last, limits) : "",
+        converted,
+        spare: converted === null || passers === null ? null : passers - converted,
+        lastYear: num(r[60]),
+        thisYear: actual.length ? actual[actual.length - 1] : null
+      });
+    });
+
+    if (!depts.length) throw new Error("모의지원 시트에서 대학·학과를 찾지 못했습니다.");
+
+    const names = new Set(depts.map((d) => `${d.univ} ${d.dept}`));
+    const plans = planRows
+      .filter((r) => /^시나리오/.test(text(r[1])))
+      .map((r) => ({ label: text(r[1]), picks: [2, 3, 4].map((c) => text(r[c])).filter((n) => names.has(n)) }))
+      .filter((p) => p.picks.length);
+
+    return { depts, plans };
+  }
+
+  root.MockApply = { parseMockRows };
+  if (typeof document === "undefined") return;
+
+  const SHEETJS_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
+  const TIER = { 안정: "status-safe", 적정: "status-fit", 소신: "status-bold", 상향: "status-risk" };
+
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const fmt = (v) => (v === null ? "–" : String(Math.round(v * 10) / 10));
+  const signed = (v) => (v === null ? "–" : `${v > 0 ? "+" : ""}${fmt(v)}`);
+  const md = (date) => date.slice(5).replace("-", "/");
+  const badge = (verdict) =>
+    verdict ? `<span class="status-badge ${TIER[verdict]}">${verdict}</span>` : "<span class=\"mock-empty\">미입력</span>";
+
+  function deptCard(d) {
+    const l = d.latest;
+    const rows = l
+      ? [
+          ["등수 / 추합끝", `${fmt(l.rank)} / ${fmt(l.last)}`],
+          ["내위치", `${signed(l.gap)}${d.delta === null ? "" : ` (직전 대비 ${signed(d.delta)})`}`],
+          ["분석수", fmt(l.sample)],
+          ["환산등수 / 여유", `${fmt(d.converted)} / ${signed(d.spare)}`]
+        ]
+      : [];
+    rows.push(["경쟁률 올해 / 작년", `${fmt(d.thisYear)} / ${fmt(d.lastYear)}`]);
+    const history =
+      d.history.length > 1
+        ? `<p class="mock-history">일자별 내위치: ${d.history.map((h) => `${md(h.date)} ${signed(h.gap)}`).join(" · ")}</p>`
+        : "";
+    return `<article class="mock-card">
+      <div class="mock-card-head"><span class="mock-group">${esc(d.group)}군</span>${badge(d.verdict)}</div>
+      <h3>${esc(d.univ)} <span>${esc(d.dept)}</span></h3>
+      <dl>${rows.map(([k, v]) => `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join("")}</dl>
+      ${history}
+    </article>`;
+  }
+
+  function render(data) {
+    const body = document.getElementById("mockBody");
+    document.getElementById("mockClearBtn").hidden = !data;
+    if (!data) {
+      body.innerHTML = `<p class="mock-empty">모의지원 엑셀(.xlsx)을 불러오면 학과별 등수·내위치·판정이 표시됩니다.</p>`;
+      return;
+    }
+    const byName = new Map(data.depts.map((d) => [`${d.univ} ${d.dept}`, d]));
+    const dates = data.depts.map((d) => d.latest?.date).filter(Boolean).sort();
+    const plans = data.plans
+      .map(
+        (p) => `<li><strong>${esc(p.label)}</strong> ${p.picks
+          .map((n) => `<span>${esc(n)} ${badge(byName.get(n).verdict)}</span>`)
+          .join("")}</li>`
+      )
+      .join("");
+    body.innerHTML = `
+      <p class="section-desc">${dates.length ? `${md(dates[dates.length - 1])} 기준 · ` : ""}판정은 합격확률이 아니라 엑셀에 정해 둔 ‘등수 ÷ 추합끝’ 구분선입니다.</p>
+      <div class="mock-grid">${data.depts.map(deptCard).join("")}</div>
+      ${plans ? `<ul class="mock-plans">${plans}</ul>` : ""}`;
+  }
+
+  function loadSheetJs() {
+    if (root.XLSX) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = SHEETJS_URL;
+      s.onload = resolve;
+      s.onerror = () => {
+        s.remove();
+        reject(new Error("엑셀 읽기 도구를 내려받지 못했습니다. 인터넷 연결을 확인하세요."));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function readFile(file) {
+    await loadSheetJs();
+    const wb = root.XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: "array" });
+    const rows = (name) => {
+      const ws = wb.Sheets[name];
+      if (!ws || !ws["!ref"]) return [];
+      const range = root.XLSX.utils.decode_range(ws["!ref"]);
+      range.s = { r: 0, c: 0 };
+      return root.XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", range });
+    };
+    if (!wb.Sheets["모의지원"]) throw new Error("'모의지원' 시트가 없는 파일입니다.");
+    return parseMockRows(rows("모의지원"), rows("사용법"), rows("시나리오"));
+  }
+
+  function init() {
+    const input = document.getElementById("mockFileInput");
+    const error = document.getElementById("mockError");
+    document.getElementById("mockUploadBtn").addEventListener("click", () => input.click());
+    document.getElementById("mockClearBtn").addEventListener("click", () => {
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      render(null);
+    });
+    input.addEventListener("change", async () => {
+      const file = input.files[0];
+      input.value = "";
+      if (!file) return;
+      error.textContent = "";
+      try {
+        const data = await readFile(file);
+        render(data);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch {
+          error.textContent = "이 브라우저에 저장하지 못해, 새로고침하면 다시 불러와야 합니다.";
+        }
+      } catch (err) {
+        error.textContent = err.message || "파일을 읽지 못했습니다.";
+      }
+    });
+
+    try {
+      render(JSON.parse(localStorage.getItem(STORAGE_KEY)));
+    } catch {
+      render(null);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})(typeof window === "undefined" ? globalThis : window);
