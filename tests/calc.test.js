@@ -9,7 +9,7 @@ const ctx = vm.createContext({ console: { warn() {} } });
 vm.runInContext(
   fs.readFileSync(path.join(__dirname, "..", "data.js"), "utf8") +
     `;globalThis.api = { fmtProb, estimatePassProbability, deriveStatusFromScore, weightedGeoMean,
-       buildValidatedAdmissionData, replaceRetiredEvents, SCHEDULE_MILESTONES, SCHEDULE_DEFAULT_EVENTS };`,
+       buildValidatedAdmissionData, replaceRetiredEvents, addPeriodEvents, SCHEDULE_MILESTONES, SCHEDULE_DEFAULT_EVENTS };`,
   ctx
 );
 const api = ctx.api;
@@ -71,4 +71,13 @@ test("저장된 옛 접수 일정은 교체하고 직접 추가한 일정은 남
   assert.deepStrictEqual(ids, ["custom-1", "ev-apply-0104", "ev-apply-0105", "ev-apply-0106", "ev-apply-0107"]);
   const clean = [stored[1]];
   assert.strictEqual(api.replaceRetiredEvents(clean), clean);
+});
+
+test("저장된 일정에 전형·충원·추가모집 일정을 겹치지 않게 더한다", () => {
+  const once = api.addPeriodEvents([{ id: "custom-1", date: "2027-01-05", title: "메모" }]);
+  assert.deepStrictEqual(
+    plain(once.slice(1).map((e) => e.date)),
+    ["2027-01-11", "2027-01-18", "2027-01-25", "2027-02-13", "2027-02-18", "2027-02-19"]
+  );
+  assert.strictEqual(api.addPeriodEvents(once), once);
 });
