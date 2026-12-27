@@ -253,7 +253,17 @@
         return;
       }
       message.textContent = "암호화하는 중…";
-      const sealed = await encryptShare({ ...current, admission: root.AdmissionShare?.export() || null }, first);
+      let admission = root.AdmissionShare?.export() || null;
+      if (!admission && sharedFile) {
+        // 이 기기에 분석표가 없으면 이미 올려 둔 공유 파일의 것을 이어 담는다 (빠진 채로 덮어쓰지 않도록)
+        try {
+          admission = (await decryptShare(sharedFile, first)).admission || null;
+        } catch {
+          message.textContent = "이 기기에는 분석표가 없습니다. 지금 쓰는 가족 비밀번호를 넣거나, 고속성장 엑셀을 먼저 업로드하세요.";
+          return;
+        }
+      }
+      const sealed = await encryptShare({ ...current, admission }, first);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify(sealed)], { type: "application/json" }));
       link.download = SHARE_FILE;
@@ -264,6 +274,8 @@
     });
   }
 
+  let sharedFile = null;
+
   // 저장소에 공유 파일이 있으면 비밀번호 입력란을 보여준다
   async function initUnlock() {
     let file;
@@ -271,6 +283,7 @@
       const res = await fetch(SHARE_FILE, { cache: "no-store" });
       if (!res.ok) return;
       file = await res.json();
+      sharedFile = file;
     } catch {
       return;
     }

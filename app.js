@@ -81,7 +81,13 @@
     return cleaned;
   }
 
+  // 데이터를 불러오기 전에는 저장된 조합을 검증할 수 없으므로 읽거나 덮어쓰지 않습니다.
+  function hasDataset() {
+    return ADMISSION_DATA.length > 0;
+  }
+
   function loadSavedCombos() {
+    if (!hasDataset()) return [];
     try {
       const raw = localStorage.getItem(STORAGE_KEY_SAVED);
       if (!raw) return [];
@@ -102,6 +108,7 @@
   }
 
   function persistSavedCombos() {
+    if (!hasDataset()) return;
     try {
       localStorage.setItem(STORAGE_KEY_SAVED, JSON.stringify(state.savedCombos));
     } catch {
@@ -110,6 +117,7 @@
   }
 
   function persistActivePortfolio() {
+    if (!hasDataset()) return;
     try {
       const payload = {
         ids: {
@@ -453,7 +461,7 @@
   }
 
   function getActivePresets() {
-    const allDefaultsValid = PRESET_PLANS.every((p) =>
+    const allDefaultsValid = PRESET_PLANS.length > 0 && PRESET_PLANS.every((p) =>
       ["가", "나", "다"].every((g) => !p.slotIds[g] || ADMISSION_BY_ID.has(p.slotIds[g]))
     );
     if (allDefaultsValid) return PRESET_PLANS;
@@ -1921,8 +1929,13 @@
 
             let restoredParts = 0;
             if (Array.isArray(parsed.savedCombos)) {
-              state.savedCombos = sanitizeSavedCombos(parsed.savedCombos);
-              persistSavedCombos();
+              if (hasDataset()) {
+                state.savedCombos = sanitizeSavedCombos(parsed.savedCombos);
+                persistSavedCombos();
+              } else {
+                // 데이터가 없으면 검증을 미루고 원본을 보관합니다(데이터를 불러올 때 검증).
+                saveJsonStorage(STORAGE_KEY_SAVED, parsed.savedCombos);
+              }
               renderSavedCombos();
               restoredParts++;
             }
@@ -2885,7 +2898,10 @@
       return data.admitRecords.length ? data : null;
     },
     apply(payload) {
+      const isFirstLoad = !hasDataset();
       applyRuntimeDataset({ ...payload, isFullPool: false });
+      // 첫 적용은 저장해 둔 조합을 먼저 되살려야 빈 슬롯으로 덮어쓰지 않습니다.
+      if (isFirstLoad) restoreInitialPortfolio();
       refreshAllForDataset(true);
     }
   };
@@ -3085,7 +3101,7 @@
       if (IS_FULL_POOL_UPLOADED) {
         hintEl.innerHTML = `업로드된 엑셀의 전국 <strong>${fmtInt(avail.length)}개 대학</strong> 중 분석할 희망대학을 자유롭게 선택할 수 있습니다.`;
       } else {
-        hintEl.innerHTML = `현재 기본 스냅샷에 포함된 <strong>${fmtInt(avail.length)}개 대학</strong> 중 선택할 수 있습니다. 서울대·연세대·경희대 등 다른 대학을 추가하려면 상단의 <strong>고속성장 엑셀 업로드</strong>로 <code>.xlsb</code> 파일을 불러오세요.`;
+        hintEl.innerHTML = `현재 이 브라우저에 저장된 <strong>${fmtInt(avail.length)}개 대학</strong> 중 선택할 수 있습니다. 서울대·연세대·경희대 등 다른 대학을 추가하려면 상단의 <strong>고속성장 엑셀 업로드</strong>로 <code>.xlsb</code> 파일을 불러오세요.`;
       }
     }
 
@@ -3132,7 +3148,38 @@
     }
   }
 
+  function renderDatasetState() {
+    document.body.classList.toggle("no-data", !hasDataset());
+  }
+
+  // 마지막 조합 → 저장 조합 → 자동 프리셋 순으로 슬롯을 채웁니다.
+  function restoreInitialPortfolio() {
+    state.savedCombos = loadSavedCombos();
+    renderSavedCombos();
+    const savedActive = loadActivePortfolio();
+    if (savedActive) {
+      state.portfolio = savedActive.portfolio;
+      state.activePresetId = savedActive.activePresetId;
+      const plans = getActivePresets();
+      const matched = savedActive.activePresetId && plans.find((p) => p.id === savedActive.activePresetId);
+      if (!matched) state.activePresetId = null;
+      renderPortfolio();
+    } else if (state.savedCombos.length > 0) {
+      const latest = state.savedCombos[0];
+      ["가", "나", "다"].forEach((g) => {
+        state.portfolio[g] = getDeptById(latest.ids[g]);
+      });
+      state.activePresetId = null;
+      renderPortfolio();
+    } else {
+      const initialPresets = getActivePresets();
+      if (initialPresets.length) applyPreset(initialPresets[0].id);
+      else renderPortfolio();
+    }
+  }
+
   function refreshAllForDataset(keepPortfolio = true) {
+    renderDatasetState();
     if (keepPortfolio) {
       ["가", "나", "다"].forEach((g) => {
         const cur = state.portfolio[g];
@@ -3184,7 +3231,7 @@
       }
     }
 
-    // 기본 스냅샷에서 사용자가 저장해 둔 희망대학 필터가 있으면 복원
+    // 사용자가 저장해 둔 희망대학 필터가 있으면 복원
     const storedUnivs = loadStoredTargetUnivs();
     if (storedUnivs && storedUnivs.length > 0) {
       setTargetUniversities(storedUnivs);
@@ -3196,6 +3243,8 @@
     const uploadBtn = document.getElementById("btnExcelUpload");
     const uploadInput = document.getElementById("excelUploadInput");
     const resetBtn = document.getElementById("btnResetUploadedData");
+
+    document.getElementById("btnEmptyUpload")?.addEventListener("click", () => uploadBtn?.click());
 
     if (uploadBtn && uploadInput) {
       uploadBtn.addEventListener("click", () => uploadInput.click());
@@ -3213,10 +3262,16 @@
           await loadSheetJs();
           const buf = await file.arrayBuffer();
           const payload = parseGoseongWorkbook(buf, file.name);
+          const isFirstLoad = !hasDataset();
           uploadedFileMeta = { fileName: payload.fileName };
-          applyRuntimeDataset({ ...payload, selectedUnivs: UNIVERSITY_ORDER });
+          applyRuntimeDataset({
+            ...payload,
+            selectedUnivs: isFirstLoad ? loadStoredTargetUnivs() : UNIVERSITY_ORDER
+          });
           persistUploadedSelectionCompact();
           updateUploadedSourceBadge(payload.fileName);
+          // 첫 업로드는 저장해 둔 조합을 먼저 되살려야 빈 슬롯으로 덮어쓰지 않습니다.
+          if (isFirstLoad) restoreInitialPortfolio();
           refreshAllForDataset(true);
           const totalUnivs = getAvailableUniversities().length;
           showToast(
@@ -3243,15 +3298,16 @@
         uploadedFileMeta = null;
         resetRuntimeDataset();
         updateUploadedSourceBadge(null);
-        applyPreset("plan-a");
-        refreshAllForDataset(true);
-        showToast(`기본 ${DEFAULT_DATA_META.snapshotLabel} 분석표 데이터(6개교)로 복원했습니다.`);
+        closeDetailModal();
+        refreshAllForDataset(false);
+        showToast("이 브라우저에 저장된 분석 데이터를 삭제했습니다.");
       });
     }
   }
 
   function init() {
     restoreUploadedDatasetFromStorage();
+    renderDatasetState();
     renderTargetUnivBar();
     renderMetaBindings();
     renderDataValidationBanner();
@@ -3261,26 +3317,8 @@
     renderKpis();
     renderUnivBars();
     renderStrategyGuide();
-    const savedActive = loadActivePortfolio();
-    if (savedActive) {
-      state.portfolio = savedActive.portfolio;
-      state.activePresetId = savedActive.activePresetId;
-      const plans = getActivePresets();
-      const matched = savedActive.activePresetId && plans.find((p) => p.id === savedActive.activePresetId);
-      if (!matched) state.activePresetId = null;
-      renderPortfolio();
-    } else if (state.savedCombos.length > 0) {
-      const latest = state.savedCombos[0];
-      ["가", "나", "다"].forEach((g) => {
-        state.portfolio[g] = getDeptById(latest.ids[g]);
-      });
-      state.activePresetId = null;
-      renderPortfolio();
-    } else {
-      const initialPresets = getActivePresets();
-      if (initialPresets.length) applyPreset(initialPresets[0].id);
-      else renderPortfolio();
-    }
+    restoreInitialPortfolio();
+    renderTop5();
     renderAllExplorer();
     renderExcluded();
     initSchedulePlanner();
