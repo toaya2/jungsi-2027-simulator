@@ -494,11 +494,18 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-apply-0106", date: "2027-01-06", title: "정시 접수 마감 (고려·이화)", time: "이화 17:00 · 고려 18:00", category: "register", desc: "이화여대 17:00, 고려대 18:00 원서접수 마감" },
   { id: "ev-apply-0107", date: "2027-01-07", title: "정시 접수 마감 (서강·성균관·한양·중앙)", time: "18:00", category: "register", desc: "서강대·성균관대·한양대·중앙대 18:00 원서접수 마감. 대교협 기본일정상 마지막 날" },
 
+  { id: "ev-period-ga", date: "2027-01-11", title: "가군 전형기간 (1/11~17)", time: "", category: "register", desc: "가군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
+  { id: "ev-period-na", date: "2027-01-18", title: "나군 전형기간 (1/18~24)", time: "", category: "register", desc: "나군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
+  { id: "ev-period-da", date: "2027-01-25", title: "다군 전형기간 (1/25~31)", time: "", category: "register", desc: "다군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
+
   // 2027년 2월 (대교협 2027학년도 정시모집 기본일정)
   { id: "ev-0205", date: "2027-02-05", title: "정시 최초 합격자 발표 마감", time: "~마감", category: "announce", desc: "정시모집 최초 합격자 발표 마감일 (대학별 발표일 상이 · 입학처 공지 확인)" },
   { id: "ev-0210", date: "2027-02-10", title: "정시 최초 합격자 등록", time: "시작일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (1일차)" },
   { id: "ev-0211", date: "2027-02-11", title: "정시 최초 합격자 등록", time: "종일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (2일차)" },
-  { id: "ev-0212", date: "2027-02-12", title: "정시 최초 합격자 등록", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" }
+  { id: "ev-0212", date: "2027-02-12", title: "정시 최초 합격자 등록", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" },
+  { id: "ev-period-extra-call", date: "2027-02-13", title: "충원 합격 통보 (2/13~17)", time: "~18:00", category: "announce", desc: "미등록 충원 합격 통보 기간. 전화를 놓치지 않도록 확인" },
+  { id: "ev-period-extra-reg", date: "2027-02-18", title: "충원 합격자 등록 마감", time: "22:00", category: "register", desc: "미등록 충원 합격자 등록 마감" },
+  { id: "ev-period-add", date: "2027-02-19", title: "추가모집 (2/19~26)", time: "", category: "register", desc: "추가모집 원서접수·전형·합격 발표·등록 기간" }
 ];
 
 // 저장돼 있던 옛 접수 일정(1.4~1.9, 잘못된 마감일)을 현재 일정으로 교체. 직접 추가한 일정은 그대로 둡니다.
@@ -510,4 +517,11 @@ function replaceRetiredEvents(events) {
   const have = new Set(kept.map((ev) => ev.id));
   const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => ev.id.startsWith("ev-apply-") && !have.has(ev.id));
   return kept.concat(fresh.map((ev) => ({ ...ev })));
+}
+
+// 이미 일정을 저장해 둔 브라우저에 새 전형·충원·추가모집 일정을 한 번만 더합니다.
+function addPeriodEvents(events) {
+  const have = new Set(events.map((ev) => ev.id));
+  const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => ev.id.startsWith("ev-period-") && !have.has(ev.id));
+  return fresh.length ? events.concat(fresh.map((ev) => ({ ...ev }))) : events;
 }

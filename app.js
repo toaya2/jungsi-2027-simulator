@@ -5,6 +5,7 @@
   const STORAGE_KEY_ACTIVE_PORTFOLIO = "jungsi_2027_active_portfolio_v1";
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v6";
   const STORAGE_KEY_SCHED_EVENTS_V5 = "jungsi_2027_sched_events_v5";
+  const STORAGE_KEY_SCHED_PERIODS = "jungsi_2027_sched_periods_added_v1";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
   const MAX_SAVED_COMBOS = 8;
@@ -2099,6 +2100,17 @@
     )
   };
 
+  // 한 번 더한 뒤에는 표시를 남겨, 사용자가 지운 일정이 되살아나지 않게 합니다.
+  try {
+    if (!localStorage.getItem(STORAGE_KEY_SCHED_PERIODS)) {
+      schedState.events = addPeriodEvents(schedState.events);
+      localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, JSON.stringify(schedState.events));
+      localStorage.setItem(STORAGE_KEY_SCHED_PERIODS, "1");
+    }
+  } catch {
+    // ignore storage access errors
+  }
+
   let midnightTimerId = null;
 
   function syncScheduleToday(forceRender = false) {
@@ -3305,7 +3317,22 @@
     }
   }
 
+  // 데이터를 불러오기 전에는 숨겨진 구역의 메뉴를 누르면 비밀번호 입력란으로 안내합니다.
+  function bindLockedNav() {
+    document.querySelectorAll(".hero-nav a, .mob-nav-item").forEach((link) => {
+      link.addEventListener("click", (event) => {
+        const href = link.getAttribute("href");
+        if (hasDataset() || href === "#mock" || href === "#schedule") return;
+        event.preventDefault();
+        document.getElementById("mock").scrollIntoView({ behavior: "smooth", block: "start" });
+        document.querySelector("#mockUnlockForm input")?.focus({ preventScroll: true });
+        showToast("가족 비밀번호를 입력하거나 성적 파일을 불러오면 볼 수 있습니다.");
+      });
+    });
+  }
+
   function init() {
+    bindLockedNav();
     restoreUploadedDatasetFromStorage();
     renderDatasetState();
     renderTargetUnivBar();
