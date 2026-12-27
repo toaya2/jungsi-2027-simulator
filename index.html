@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227a" />
+  <link rel="stylesheet" href="styles.css?v=20261227c" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -19,6 +19,7 @@
     <div class="container">
       <div class="hero-top">
         <nav class="hero-nav" aria-label="주요 섹션 이동">
+          <a href="#mock">모의지원 현황</a>
           <a href="#simulator">원서 포트폴리오</a>
           <a href="#insights">군별 Top 5 &amp; 분포</a>
           <a href="#explorer">대학/학과별</a>
@@ -77,6 +78,36 @@
       </div>
       <div class="target-univ-actions">
         <button type="button" class="btn btn-primary btn-sm" id="btnOpenUnivPicker">희망대학 선택</button>
+      </div>
+    </section>
+
+    <!-- ================= 모의지원 현황 (파일은 이 브라우저에만 저장) ================= -->
+    <section class="section-card" id="mock">
+      <div class="section-header">
+        <div>
+          <h2 class="section-title">진학사 모의지원 현황</h2>
+          <p class="section-desc">고른 파일은 서버로 보내지 않고 이 브라우저에만 저장합니다.</p>
+        </div>
+        <div class="portfolio-actions">
+          <button type="button" class="btn btn-primary" id="mockUploadBtn">모의지원 엑셀 불러오기</button>
+          <button type="button" class="btn" id="mockClearBtn" hidden>지우기</button>
+          <input type="file" id="mockFileInput" accept=".xlsx" style="display: none;" />
+        </div>
+      </div>
+      <div class="section-body">
+        <p class="mock-error" id="mockError" role="alert"></p>
+        <form class="mock-form" id="mockUnlockForm" hidden>
+          <label>가족 비밀번호 <input type="password" class="search-input" autocomplete="current-password" required /></label>
+          <button type="submit" class="btn btn-primary">가족 공유 현황 보기</button>
+          <span class="mock-empty" id="mockUnlockMessage" role="status"></span>
+        </form>
+        <div id="mockBody"></div>
+        <form class="mock-form" id="mockShareForm" hidden>
+          <label>가족 비밀번호 <input type="password" class="search-input" autocomplete="new-password" placeholder="8자 이상, 길수록 안전" required /></label>
+          <label>한 번 더 <input type="password" class="search-input" autocomplete="new-password" required /></label>
+          <button type="submit" class="btn">가족 공유 파일 만들기</button>
+          <span class="mock-empty" id="mockShareMessage" role="status"></span>
+        </form>
       </div>
     </section>
 
@@ -550,5 +581,6 @@
   <script src="editor.js?v=20261220a"></script>
   <script src="data.js?v=20261226a"></script>
   <script src="app.js?v=20261226a"></script>
+  <script src="mock.js?v=20261227b"></script>
 </body>
 </html>
