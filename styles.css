@@ -4649,3 +4649,7 @@ section[id] {
 .mock-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 .mock-empty { color: var(--text-muted); font-size: 13px; margin: 0; }
 .mock-error { color: var(--risk-text); font-size: 13px; margin: 0; }
+/* 데이터를 불러오기 전: 안내 카드와 일정만 표시 */
+.data-empty { display: none; text-align: center; padding: 32px 20px; }
+body.no-data .data-empty { display: block; }
+body.no-data :is(.target-univ-bar, #simulator, #kpiStrip, #insights, #explorer, #strategy, .context-meta-item:first-child, .context-meta-sep) { display: none; }
