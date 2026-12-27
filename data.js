@@ -344,7 +344,7 @@ let DATA_VALIDATION_REPORT = _builtAdmission.report;
 // 제외 학과 참고 목록 (소신점수 미만 · 결격) — 추정 합격확률 높은 순
 let EXCLUDED_DATA = buildExcludedData(typeof RAW_EXCLUDED_RECORDS === "undefined" ? [] : RAW_EXCLUDED_RECORDS);
 
-const DEFAULT_UNIVERSITY_ORDER = ["고려대", "서강대", "성균관대", "한양대", "중앙대", "이화여대"];
+const DEFAULT_UNIVERSITY_ORDER = ["고려대", "서강대", "성균관대", "한양대", "이화여대"];
 const KNOWN_UNIV_PRIORITY = [
   "서울대", "연세대", "고려대", "서강대", "성균관대", "한양대",
   "중앙대", "경희대", "한국외대", "서울시립대", "이화여대",
@@ -467,16 +467,57 @@ const PRESET_PLANS = [];
 // =========================================================================
 // 2026 수능 후 정시 일정 기본 데이터
 // =========================================================================
+// 대학별 원서접수·등록 마감과 탐구 변환표준점수(변표) 공개 현황 (2026-12-27 확인)
+// - 고려대·서강대·성균관대·한양대 일정: 각 대학 2027학년도 정시 모집요강 / 이화여대·중앙대: 기사와 입시정보 사이트
+// - 경쟁률 공개는 교육부 발표(2026-12-22)에 따라 모든 대학이 마감 3시간 전(마지막 중간), 다음 날 09시(최종)
+const UNIV_APPLY_INFO = {
+  "고려대": { close: "2027-01-06T18:00", reg: "2/12 14시", extra: "1차 2/15 10시", extraNote: "2차 2/16 10시 · 3차 2/16 17시 · 4차 2/17 10시", conv: { date: "2026-12-22", note: "사·과탐 통합" }, url: "https://oku.korea.ac.kr/oku/" },
+  "이화여대": { close: "2027-01-06T17:00", reg: "2/12 16시", extra: "입학처 확인", unofficial: true, conv: { date: "2026-12-14", note: "사·과탐 분리" }, url: "https://admission.ewha.ac.kr/" },
+  "서강대": { close: "2027-01-07T18:00", reg: "2/12 16시", extra: "2/18", extraNote: "시각은 입학처 확인", conv: { date: "2026-12-24", note: "입학처 공지" }, url: "https://admission.sogang.ac.kr/" },
+  "성균관대": { close: "2027-01-07T18:00", reg: "2/12 16시", extra: "2/18 22시", conv: { asOf: "12/27 입학처 공지" }, url: "https://admission.skku.edu/" },
+  "한양대": { close: "2027-01-07T18:00", reg: "2/12 16시", extra: "2/18 16시", conv: { date: "2026-12-24", note: "입학처 공지" }, url: "https://go.hanyang.ac.kr/" },
+  "중앙대": { close: "2027-01-07T18:00", reg: "2/12", extra: "2/18", extraNote: "시각은 입학처 확인", unofficial: true, conv: null }
+};
+
+// 접수 마감(로컬 시각 문자열)에서 화면용 마감·경쟁률 공개 시각을 계산
+function getApplyTimes(close) {
+  const [, m, dd, h] = close.match(/^\d{4}-(\d{2})-(\d{2})T(\d{2})/).map(Number);
+  const day = `${m}/${dd}`;
+  return { day, close: `${day} ${h}시`, last: `${day} ${h - 3}시`, final: `${m}/${dd + 1} 9시` };
+}
+
 const SCHEDULE_MILESTONES = [
   { label: "수능성적 발표", date: "2026-12-11", tone: "announce" },
+  { label: "정시 모집인원 확정", date: "2027-01-03", tone: "announce" },
   { label: "정시 접수 시작", date: "2027-01-04", tone: "study" },
-  { label: "첫 접수 마감 (고려·이화)", date: "2027-01-06", tone: "register" },
-  { label: "접수 마감 (서강·성균관·한양·중앙)", date: "2027-01-07", tone: "register" },
+  { label: "고려대·이화여대 접수 마감", date: "2027-01-06", tone: "suneung" },
+  { label: "서강·성균관·한양 접수 마감", date: "2027-01-07", tone: "register" },
   { label: "정시 발표 마감", date: "2027-02-05", tone: "announce" },
-  { label: "정시 등록 시작", date: "2027-02-10", tone: "register" }
+  { label: "정시 등록 시작", date: "2027-02-10", tone: "register" },
+  { label: "정시 등록 마감", date: "2027-02-12", tone: "register" },
+  { label: "추합 등록 마감", date: "2027-02-18", tone: "register" },
+  { label: "추가모집 마감", date: "2027-02-26", tone: "register" }
+];
+
+// 희망대학별 마감과 이월·경쟁률 공개 일정 (달력 칸에서 먼저 보이도록 기본 일정의 맨 앞에 둠)
+const UNIV_SCHEDULE_EVENTS = [
+  { id: "ev-1230-carry", date: "2026-12-30", title: "수시 충원 등록 마감", time: "~22:00", category: "announce", desc: "이후 수시 이월 인원이 정해지고, 대학별 정시 최종 모집인원이 1/3까지 차례로 공지됩니다. 모의지원 기록의 '모집(이월포함)'을 고치세요." },
+  { id: "ev-0103-quota", date: "2027-01-03", title: "모집인원 확정 (이월 반영)", time: "종일", category: "announce", desc: "한양대는 이날 입학처 홈페이지에 공지합니다(모집요강). 다른 대학은 12/30~1/3 사이 입학처 공지를 확인하세요." },
+  { id: "ev-0106-ewha", date: "2027-01-06", title: "접수마감 이화여대", time: "17:00", category: "register", desc: "마지막 중간 경쟁률은 14:00, 최종 경쟁률은 1/7 09:00 공개. 접수 마감은 기사 기준이니 입학처에서 한 번 더 확인하세요." },
+  { id: "ev-0106-ku", date: "2027-01-06", title: "접수마감 고려대", time: "18:00", category: "register", desc: "마지막 중간 경쟁률은 15:00, 최종 경쟁률은 1/7 09:00 공개 (마감은 모집요강 기준)" },
+  { id: "ev-0107-close", date: "2027-01-07", title: "접수마감 서강대·성균관대·한양대", time: "18:00", category: "register", desc: "마지막 중간 경쟁률은 15:00, 최종 경쟁률은 1/8 09:00 공개 (마감은 모집요강 기준)" },
+  { id: "ev-0107-final", date: "2027-01-07", title: "최종 경쟁률 (고려대·이화여대)", time: "09:00", category: "announce", desc: "1/6 마감 대학의 최종 경쟁률 공개" },
+  { id: "ev-0108-final", date: "2027-01-08", title: "최종 경쟁률 (서강대·성균관대·한양대)", time: "09:00", category: "announce", desc: "1/7 마감 대학의 최종 경쟁률 공개" },
+  { id: "ev-0212-univ", date: "2027-02-12", title: "등록마감 고려대 14시", time: "14:00", category: "register", desc: "고려대는 14:00에 마감합니다. 서강대·성균관대·한양대·이화여대는 16:00 마감 (이화여대는 입시정보 사이트 기준)" },
+  { id: "ev-0215-ku", date: "2027-02-15", title: "고려대 1차 추합 등록 마감", time: "10:00", category: "register", desc: "1차 추합 발표는 2/13 10:00. 2차 추합은 이날 14:00에 발표합니다." },
+  { id: "ev-0216-ku", date: "2027-02-16", title: "고려대 2·3차 추합 등록 마감", time: "10:00·17:00", category: "register", desc: "2차 등록은 10:00, 3차 등록은 17:00까지. 3차 발표 14:00, 4차 발표 20:00" },
+  { id: "ev-0217-ku", date: "2027-02-17", title: "고려대 4차 추합 등록 마감", time: "10:00", category: "register", desc: "등록 포기 신청도 10:00까지. 5차부터는 14:00~18:00에 전화로 개별 통보합니다." },
+  { id: "ev-0218-hyu", date: "2027-02-18", title: "한양대 추합 등록 마감", time: "16:00", category: "register", desc: "한양대는 공통 마감(22:00)보다 이른 16:00에 마감합니다." }
 ];
 
 const SCHEDULE_DEFAULT_EVENTS = [
+  ...UNIV_SCHEDULE_EVENTS,
+
   // 2026년 11월
   { id: "ev-1119", date: "2026-11-19", title: "수능 (대학수학능력시험)", time: "08:40~17:45", category: "suneung", desc: "2027학년도 대학수학능력시험 응시일" },
 
@@ -484,44 +525,41 @@ const SCHEDULE_DEFAULT_EVENTS = [
   { id: "ev-1211", date: "2026-12-11", title: "수능성적 발표", time: "09:00", category: "announce", desc: "수능 성적통지표 발표 및 배부 (1일차)" },
   { id: "ev-1212", date: "2026-12-12", title: "수능성적 발표", time: "종일", category: "announce", desc: "수능 성적 확인 및 정시 환산점수 최종 점검 (2일차)" },
 
-  // 2027년 1월
-  // 원서접수는 대교협 기본일정(1.4~1.7 중 3일 이상) 안에서 대학마다 마감이 다릅니다.
-  // 출처: https://www.kcue.or.kr/_upload/news/2025/04/30/application_25d9ccd90388d6ba316a2c7d398ff944.pdf
-  //       고려대 정시모집요강 https://oku.korea.ac.kr/attach/202609/1790733929908_0.pdf
-  //       대학별 마감시각 https://www.veritas-a.com/news/articleView.html?idxno=644239
-  { id: "ev-apply-0104", date: "2027-01-04", title: "정시 접수", time: "시작일", category: "register", desc: "정시 모집 원서접수 시작 (시작 시각은 대학별 요강 확인)" },
-  { id: "ev-apply-0105", date: "2027-01-05", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (2일차)" },
-  { id: "ev-apply-0106", date: "2027-01-06", title: "정시 접수 마감 (고려·이화)", time: "이화 17:00 · 고려 18:00", category: "register", desc: "이화여대 17:00, 고려대 18:00 원서접수 마감" },
-  { id: "ev-apply-0107", date: "2027-01-07", title: "정시 접수 마감 (서강·성균관·한양·중앙)", time: "18:00", category: "register", desc: "서강대·성균관대·한양대·중앙대 18:00 원서접수 마감. 대교협 기본일정상 마지막 날" },
+  // 2027년 1월 (대교협 2027학년도 정시모집 원서접수 및 군별 전형기간)
+  { id: "ev-0104", date: "2027-01-04", title: "정시 접수", time: "시작일", category: "register", desc: "정시 모집 원서접수 (1일차) · 대교협 기준 1/4~1/7 중 대학별 3일 이상" },
+  { id: "ev-0105", date: "2027-01-05", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (2일차)" },
+  { id: "ev-0106", date: "2027-01-06", title: "정시 접수", time: "종일", category: "register", desc: "정시 모집 원서접수 (3일차)" },
+  { id: "ev-0107", date: "2027-01-07", title: "정시 접수", time: "마감일", category: "register", desc: "정시 모집 원서접수 마감 (4일차) · 대학별 마감일(1/6 또는 1/7) 및 마감시각 모집요강 필수 확인" },
+  { id: "ev-0111", date: "2027-01-11", title: "가군 전형기간 (1/11~1/17)", time: "7일간", category: "suneung", desc: "대교협 2027학년도 정시 가군 전형기간 (면접·실기 등 대학별 고사 실시)" },
+  { id: "ev-0118", date: "2027-01-18", title: "나군 전형기간 (1/18~1/24)", time: "7일간", category: "suneung", desc: "대교협 2027학년도 정시 나군 전형기간 (면접·실기 등 대학별 고사 실시)" },
+  { id: "ev-0125", date: "2027-01-25", title: "다군 전형기간 (1/25~1/31)", time: "7일간", category: "suneung", desc: "대교협 2027학년도 정시 다군 전형기간 (면접·실기 등 대학별 고사 실시)" },
 
-  { id: "ev-period-ga", date: "2027-01-11", title: "가군 전형기간 (1/11~17)", time: "", category: "register", desc: "가군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
-  { id: "ev-period-na", date: "2027-01-18", title: "나군 전형기간 (1/18~24)", time: "", category: "register", desc: "나군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
-  { id: "ev-period-da", date: "2027-01-25", title: "다군 전형기간 (1/25~31)", time: "", category: "register", desc: "다군 대학별 전형기간. 실기·면접 등 일정은 대학별 요강 확인" },
-
-  // 2027년 2월 (대교협 2027학년도 정시모집 기본일정)
-  { id: "ev-0205", date: "2027-02-05", title: "정시 최초 합격자 발표 마감", time: "~마감", category: "announce", desc: "정시모집 최초 합격자 발표 마감일 (대학별 발표일 상이 · 입학처 공지 확인)" },
-  { id: "ev-0210", date: "2027-02-10", title: "정시 최초 합격자 등록", time: "시작일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (1일차)" },
-  { id: "ev-0211", date: "2027-02-11", title: "정시 최초 합격자 등록", time: "종일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (2일차)" },
-  { id: "ev-0212", date: "2027-02-12", title: "정시 최초 합격자 등록", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" },
-  { id: "ev-period-extra-call", date: "2027-02-13", title: "충원 합격 통보 (2/13~17)", time: "~18:00", category: "announce", desc: "미등록 충원 합격 통보 기간. 전화를 놓치지 않도록 확인" },
-  { id: "ev-period-extra-reg", date: "2027-02-18", title: "충원 합격자 등록 마감", time: "22:00", category: "register", desc: "미등록 충원 합격자 등록 마감" },
-  { id: "ev-period-add", date: "2027-02-19", title: "추가모집 (2/19~26)", time: "", category: "register", desc: "추가모집 원서접수·전형·합격 발표·등록 기간" }
+  // 2027년 2월 (대교협 2027학년도 정시모집 및 추가모집 기본일정)
+  { id: "ev-0205", date: "2027-02-05", title: "정시 발표 마감 (최초 합격자)", time: "~마감", category: "announce", desc: "정시모집 최초 합격자 발표 마감일 (대학별 발표일 상이 · 입학처 공지 확인)" },
+  { id: "ev-0210", date: "2027-02-10", title: "정시 등록 (최초 합격자)", time: "시작일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (1일차)" },
+  { id: "ev-0211", date: "2027-02-11", title: "정시 등록 (최초 합격자)", time: "종일", category: "register", desc: "정시모집 최초 합격자 등록 기간 (2일차)" },
+  { id: "ev-0212", date: "2027-02-12", title: "정시 등록 (최초 합격자)", time: "마감일", category: "register", desc: "정시모집 최초 합격자 등록 마감 (3일차)" },
+  { id: "ev-0213", date: "2027-02-13", title: "추합 발표 (정시 충원)", time: "시작일", category: "announce", desc: "정시 미등록 충원 합격 통보 기간 (1일차)" },
+  { id: "ev-0214", date: "2027-02-14", title: "추합 발표 (정시 충원)", time: "종일", category: "announce", desc: "정시 미등록 충원 합격 통보 기간 (2일차)" },
+  { id: "ev-0215", date: "2027-02-15", title: "추합 발표 (정시 충원)", time: "종일", category: "announce", desc: "정시 미등록 충원 합격 통보 기간 (3일차)" },
+  { id: "ev-0216", date: "2027-02-16", title: "추합 발표 (정시 충원)", time: "종일", category: "announce", desc: "정시 미등록 충원 합격 통보 기간 (4일차)" },
+  { id: "ev-0217", date: "2027-02-17", title: "추합 발표 (정시 충원)", time: "~18:00", category: "announce", desc: "정시 미등록 충원 합격 통보 기간 (5일차) 마감 · 홈페이지 발표는 14시까지, 14~18시는 개별 통보만" },
+  { id: "ev-0218", date: "2027-02-18", title: "추합 등록 마감 (정시 충원)", time: "~22:00", category: "register", desc: "정시 미등록 충원 합격자 등록 마감 (대교협 2027학년도 시행계획 · 대학별 마감 시각은 입학처 공지 확인)" },
+  { id: "ev-0219", date: "2027-02-19", title: "추가모집 시작 (2/19~2/26)", time: "시작일", category: "register", desc: "대교협 2027학년도 정시 미충원 결원 대상 추가모집 원서접수·전형·발표·등록 기간" },
+  { id: "ev-0226", date: "2027-02-26", title: "추가모집 통보·등록 마감", time: "~22:00", category: "register", desc: "추가모집 합격 통보 18:00 마감 (14시 이후 개별 통보), 최종 등록 22:00 마감" }
 ];
 
-// 저장돼 있던 옛 접수 일정(1.4~1.9, 잘못된 마감일)을 현재 일정으로 교체. 직접 추가한 일정은 그대로 둡니다.
-const RETIRED_EVENT_IDS = ["ev-0104", "ev-0105", "ev-0106", "ev-0107", "ev-0108", "ev-0109"];
+// 저장돼 있던 옛 접수 일정(1.8~1.9, 잘못된 마감일)을 정리합니다. 직접 추가한 일정은 그대로 둡니다.
+const RETIRED_EVENT_IDS = ["ev-0108", "ev-0109"];
 
 function replaceRetiredEvents(events) {
   const kept = events.filter((ev) => !RETIRED_EVENT_IDS.includes(ev.id));
-  if (kept.length === events.length) return events;
-  const have = new Set(kept.map((ev) => ev.id));
-  const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => ev.id.startsWith("ev-apply-") && !have.has(ev.id));
-  return kept.concat(fresh.map((ev) => ({ ...ev })));
+  return kept.length === events.length ? events : kept;
 }
 
-// 이미 일정을 저장해 둔 브라우저에 새 전형·충원·추가모집 일정을 한 번만 더합니다.
+// 이미 일정을 저장해 둔 브라우저에 대학별 마감·전형·충원·추가모집 일정을 한 번만 더합니다.
 function addPeriodEvents(events) {
   const have = new Set(events.map((ev) => ev.id));
-  const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => ev.id.startsWith("ev-period-") && !have.has(ev.id));
-  return fresh.length ? events.concat(fresh.map((ev) => ({ ...ev }))) : events;
+  const fresh = SCHEDULE_DEFAULT_EVENTS.filter((ev) => !have.has(ev.id));
+  return fresh.length ? fresh.concat(events.map((ev) => ({ ...ev }))) : events;
 }

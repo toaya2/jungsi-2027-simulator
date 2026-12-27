@@ -151,9 +151,13 @@
   }
 
   let current = null; // 이 기기에서 불러온 파일의 내용 (공유 파일을 만들 때 사용)
+  let currentPlans = [];
+  root.MockApply.getPlans = () => currentPlans.slice();
 
   function render(data, shared = false) {
     current = shared ? null : data;
+    currentPlans = Array.isArray(data?.plans) ? data.plans : [];
+    root.dispatchEvent?.(new CustomEvent("mock-plans-changed", { detail: currentPlans }));
     const body = document.getElementById("mockBody");
     document.getElementById("mockClearBtn").hidden = !data;
     document.getElementById("mockShareForm").hidden = !current;

@@ -55,29 +55,26 @@ test("점수 차이와 누백 여유를 계산한다", () => {
   );
 });
 
-test("원서접수는 1월 4~7일이고 1월 8일 이후 일정은 없다", () => {
-  const dates = api.SCHEDULE_DEFAULT_EVENTS.filter((e) => e.id.startsWith("ev-apply-")).map((e) => e.date);
+test("원서접수는 1월 4~7일이고 1월 8일 이후 접수 일정은 없다", () => {
+  const dates = api.SCHEDULE_DEFAULT_EVENTS.filter((e) => /^ev-010[4-9]$/.test(e.id)).map((e) => e.date);
   assert.deepStrictEqual(plain(dates), ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07"]);
   const jan = api.SCHEDULE_MILESTONES.filter((m) => m.date.startsWith("2027-01")).map((m) => m.date);
-  assert.deepStrictEqual(plain(jan), ["2027-01-04", "2027-01-06", "2027-01-07"]);
+  assert.deepStrictEqual(plain(jan), ["2027-01-03", "2027-01-04", "2027-01-06", "2027-01-07"]);
 });
 
-test("저장된 옛 접수 일정은 교체하고 직접 추가한 일정은 남긴다", () => {
+test("저장된 옛 접수 일정은 정리하고 직접 추가한 일정은 남긴다", () => {
   const stored = [
     { id: "ev-0109", date: "2027-01-09", title: "정시 접수" },
     { id: "custom-1", date: "2027-01-05", title: "메모" }
   ];
   const ids = plain(api.replaceRetiredEvents(stored).map((e) => e.id));
-  assert.deepStrictEqual(ids, ["custom-1", "ev-apply-0104", "ev-apply-0105", "ev-apply-0106", "ev-apply-0107"]);
+  assert.deepStrictEqual(ids, ["custom-1"]);
   const clean = [stored[1]];
   assert.strictEqual(api.replaceRetiredEvents(clean), clean);
 });
 
-test("저장된 일정에 전형·충원·추가모집 일정을 겹치지 않게 더한다", () => {
+test("저장된 일정에 누락된 기본 일정을 겹치지 않게 더한다", () => {
   const once = api.addPeriodEvents([{ id: "custom-1", date: "2027-01-05", title: "메모" }]);
-  assert.deepStrictEqual(
-    plain(once.slice(1).map((e) => e.date)),
-    ["2027-01-11", "2027-01-18", "2027-01-25", "2027-02-13", "2027-02-18", "2027-02-19"]
-  );
+  assert.strictEqual(once.length, api.SCHEDULE_DEFAULT_EVENTS.length + 1);
   assert.strictEqual(api.addPeriodEvents(once), once);
 });

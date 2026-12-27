@@ -6,6 +6,7 @@
   const STORAGE_KEY_SCHED_EVENTS = "jungsi_2027_sched_events_v6";
   const STORAGE_KEY_SCHED_EVENTS_V5 = "jungsi_2027_sched_events_v5";
   const STORAGE_KEY_SCHED_PERIODS = "jungsi_2027_sched_periods_added_v1";
+  const STORAGE_KEY_SCHED_UNIV = "jungsi_2027_sched_univ_added_v1";
   const STORAGE_KEY_UPLOADED_DATA = "jungsi_2027_uploaded_xlsb_v1";
   const STORAGE_KEY_TARGET_UNIVS = "jungsi_2027_target_univs_v1";
   const MAX_SAVED_COMBOS = 8;
@@ -34,6 +35,19 @@
         const base = typeof SCHEDULE_DEFAULT_EVENTS !== "undefined" ? SCHEDULE_DEFAULT_EVENTS : [];
         const merged = [...base, ...customOnly];
         localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, JSON.stringify(merged));
+      }
+
+      // 대학별 접수·등록 마감과 이월·경쟁률 공개 일정을 저장된 일정에 한 번만 추가
+      if (!localStorage.getItem(STORAGE_KEY_SCHED_UNIV) && typeof UNIV_SCHEDULE_EVENTS !== "undefined") {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_SCHED_EVENTS) || "null");
+        if (Array.isArray(saved)) {
+          const ids = new Set(saved.map((e) => e && e.id));
+          const added = UNIV_SCHEDULE_EVENTS.filter((d) => !ids.has(d.id));
+          if (added.length > 0) {
+            localStorage.setItem(STORAGE_KEY_SCHED_EVENTS, JSON.stringify([...added, ...saved]));
+          }
+        }
+        localStorage.setItem(STORAGE_KEY_SCHED_UNIV, "1");
       }
     } catch {
       // ignore storage access errors
@@ -461,7 +475,76 @@
       .join("");
   }
 
+  let mockScenarioPlans = [];
+
+  function matchScenarioDept(name, group) {
+    const norm = String(name || "").trim().replace(/\s+/g, " ");
+    if (!norm) return null;
+    const candidates = ADMISSION_DATA.filter((d) => {
+      if (group && d.group !== group) return false;
+      if (!["가", "나", "다"].includes(d.group)) return false;
+      const shortKey = `${d.shortUniv} ${d.major}`.replace(/\s+/g, " ");
+      const fullKey = `${d.univ} ${d.major}`.replace(/\s+/g, " ");
+      return shortKey === norm || fullKey === norm;
+    });
+    if (!candidates.length) return null;
+    return candidates.find((d) => !d.isGyogwa) || candidates[0];
+  }
+
+  function buildMockScenarioPresets() {
+    const rawPlans =
+      mockScenarioPlans.length > 0
+        ? mockScenarioPlans
+        : typeof window.MockApply?.getPlans === "function"
+          ? window.MockApply.getPlans()
+          : [];
+    if (!Array.isArray(rawPlans) || !rawPlans.length || !ADMISSION_DATA.length) return [];
+
+    return rawPlans
+      .map((plan, idx) => {
+        const slotIds = { 가: null, 나: null, 다: null };
+        if (plan && plan.slots && typeof plan.slots === "object") {
+          ["가", "나", "다"].forEach((g) => {
+            const matched = matchScenarioDept(plan.slots[g], g);
+            if (matched) slotIds[g] = matched.id;
+          });
+        } else if (plan && Array.isArray(plan.picks)) {
+          plan.picks.forEach((name) => {
+            const matched = matchScenarioDept(name, null);
+            if (matched && !slotIds[matched.group]) slotIds[matched.group] = matched.id;
+          });
+        }
+
+        const filled = ["가", "나", "다"].map((g) => (slotIds[g] ? ADMISSION_BY_ID.get(slotIds[g]) : null)).filter(Boolean);
+        if (!filled.length) return null;
+
+        const code = String(plan.label || `시나리오 ${idx + 1}`).trim();
+        const title = filled.map((d) => d.shortUniv).join(" · ");
+        const subtitle =
+          "모의지원 엑셀 [시나리오] 시트 기준 — " +
+          ["가", "나", "다"]
+            .map((g) => {
+              const d = slotIds[g] ? ADMISSION_BY_ID.get(slotIds[g]) : null;
+              return d ? `${g}군 ${d.shortUniv} ${d.major}` : null;
+            })
+            .filter(Boolean)
+            .join(" · ");
+
+        return {
+          id: `mock-scenario-${idx + 1}`,
+          code,
+          title,
+          subtitle,
+          slotIds
+        };
+      })
+      .filter(Boolean);
+  }
+
   function getActivePresets() {
+    const scenarioPresets = buildMockScenarioPresets();
+    if (scenarioPresets.length > 0) return scenarioPresets;
+
     const allDefaultsValid = PRESET_PLANS.length > 0 && PRESET_PLANS.every((p) =>
       ["가", "나", "다"].every((g) => !p.slotIds[g] || ADMISSION_BY_ID.has(p.slotIds[g]))
     );
@@ -2183,20 +2266,61 @@
       todayBtn.textContent = `오늘 (${fmtShortDate(schedState.todayStr)})`;
     }
 
+    renderUnivDeadlines();
+
     const ddayWrap = document.getElementById("schedDdayBadges");
     if (!ddayWrap) return;
-    ddayWrap.innerHTML = SCHEDULE_MILESTONES.map(
-      (m) => `
-      <button type="button" class="sched-dday-chip tone-${m.tone}" data-sched-jump="${m.date}" title="${m.date}로 이동">
+    ddayWrap.innerHTML = SCHEDULE_MILESTONES.map((m) => {
+      const ddayText = calcSchedDday(m.date);
+      const isPast = m.date < schedState.todayStr;
+      return `
+      <button type="button" class="sched-dday-chip tone-${m.tone}${isPast ? " is-past" : ""}" data-sched-jump="${m.date}" title="${m.date}로 이동${isPast ? " (지난 일정)" : ""}">
         <span>${escapeHtml(m.label)}</span>
-        <span class="sched-dday-val num">${calcSchedDday(m.date)}</span>
+        <span class="sched-dday-val num">${ddayText}</span>
       </button>
-    `
-    ).join("");
+    `;
+    }).join("");
 
     ddayWrap.querySelectorAll("[data-sched-jump]").forEach((btn) => {
       btn.addEventListener("click", () => jumpToSchedDate(btn.dataset.schedJump));
     });
+  }
+
+  // 희망대학별 접수·등록 마감, 경쟁률 공개 시각, 변환표준점수 공개 현황
+  function renderUnivDeadlines() {
+    const wrap = document.getElementById("univDeadlines");
+    if (!wrap || typeof UNIV_APPLY_INFO === "undefined") return;
+    const targetOrder = UNIVERSITY_ORDER.length ? UNIVERSITY_ORDER : DEFAULT_UNIVERSITY_ORDER;
+    const list = targetOrder.filter((u) => UNIV_APPLY_INFO[u]);
+    if (!list.length) {
+      wrap.innerHTML = "";
+      return;
+    }
+    const missing = targetOrder.filter((u) => !UNIV_APPLY_INFO[u]);
+    const cell = (main, note, cls = "") => `<td${cls ? ` class="${cls}"` : ""}><strong>${escapeHtml(main)}</strong>${note ? `<span>${escapeHtml(note)}</span>` : ""}</td>`;
+    const convCell = (conv) => {
+      if (!conv) return cell("입학처 확인");
+      if (!conv.date) return cell("미공개", `${conv.asOf} 기준`, "is-wait");
+      const late = conv.date > DATA_META.snapshotDate;
+      return cell(`${fmtShortDate(conv.date)} 공개`, conv.note + (late ? " · 분석표 이후" : ""), late ? "is-late" : "");
+    };
+    const rows = list
+      .map((u) => {
+        const info = UNIV_APPLY_INFO[u];
+        const t = getApplyTimes(info.close);
+        const name = info.url
+          ? `<a href="${info.url}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(u)} 입학처 열기">${escapeHtml(u)}</a>`
+          : escapeHtml(u);
+        return `<tr><th scope="row">${name}${info.unofficial ? "*" : ""}</th>${cell(t.close, calcSchedDday(info.close.slice(0, 10)))}${cell(t.last)}${cell(t.final)}${cell(info.reg)}${cell(info.extra, info.extraNote)}${convCell(info.conv)}</tr>`;
+      })
+      .join("");
+    const snap = fmtShortDate(DATA_META.snapshotDate);
+    wrap.innerHTML = `
+      <h3 class="univ-deadline-title">희망대학별 마감과 변환표준점수</h3>
+      <div class="mock-matrix-wrap" tabindex="0" role="region" aria-label="희망대학별 마감과 변환표준점수 표">
+        <table class="mock-matrix univ-deadline num"><thead><tr><th>대학</th><th>접수 마감</th><th>마지막 중간 경쟁률</th><th>최종 경쟁률</th><th>최초 등록 마감</th><th>추합 등록 마감</th><th>탐구 변환표준점수</th></tr></thead><tbody>${rows}</tbody></table>
+      </div>
+      <p class="mock-note">경쟁률은 마감 3시간 전이 마지막 공개이고, 최종은 다음 날 오전 9시입니다. '분석표 이후'는 지금 분석표(${snap} 기준)보다 늦게 공개되어 점수와 지원선이 달라질 수 있다는 뜻입니다. 새 분석표가 나오면 올려 주세요. 2026.12.27 확인 내용이며 접수 전 입학처에서 다시 확인하세요.${list.some((u) => UNIV_APPLY_INFO[u].unofficial) ? " * 표시 대학의 일정은 모집요강 원문이 아닌 기사·입시정보 사이트 기준입니다." : ""}${missing.length ? ` ${escapeHtml(missing.join(", "))}의 일정은 아직 정리되지 않았습니다.` : ""}</p>`;
   }
 
   function jumpToSchedDate(dateStr) {
@@ -2994,7 +3118,7 @@
     const availSet = new Set(availList.map((u) => u.shortUniv));
 
     const groups = [
-      { label: "기본 6개교", univs: DEFAULT_UNIVERSITY_ORDER },
+      { label: `기본 ${DEFAULT_UNIVERSITY_ORDER.length}개교`, univs: DEFAULT_UNIVERSITY_ORDER },
       { label: "SKY", univs: ["서울대", "연세대", "고려대"] },
       { label: "서성한", univs: ["서강대", "성균관대", "한양대"] },
       { label: "중경외시", univs: ["중앙대", "경희대", "한국외대", "서울시립대"] },
@@ -3338,6 +3462,23 @@
     renderTargetUnivBar();
     renderMetaBindings();
     renderDataValidationBanner();
+    window.addEventListener("mock-plans-changed", (event) => {
+      mockScenarioPlans = Array.isArray(event.detail) ? event.detail : [];
+      if (!ADMISSION_DATA.length) return;
+      const scenarioPresets = buildMockScenarioPresets();
+      const hasAnySlot = ["가", "나", "다"].some((g) => Boolean(state.portfolio[g]));
+      if (
+        scenarioPresets.length > 0 &&
+        (!hasAnySlot || !state.activePresetId || String(state.activePresetId).startsWith("auto-"))
+      ) {
+        applyPreset(scenarioPresets[0].id);
+      } else {
+        renderPortfolio();
+        renderTable();
+        renderTop5();
+      }
+    });
+
     bindEvents();
     bindUnivPickerEvents();
     bindExcelUploadEvents();
