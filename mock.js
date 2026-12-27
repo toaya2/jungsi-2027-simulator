@@ -75,7 +75,46 @@
     return { depts, plans };
   }
 
-  root.MockApply = { parseMockRows };
+  // 가족 공유용 암호화: 비밀번호에서 만든 키(PBKDF2)로 AES-GCM 암호화. 비밀번호는 어디에도 저장하지 않는다.
+  const SHARE_FILE = "mock.enc.json";
+  const ITERATIONS = 600000;
+  const toB64 = (bytes) => {
+    let s = "";
+    new Uint8Array(bytes).forEach((b) => (s += String.fromCharCode(b)));
+    return btoa(s);
+  };
+  const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+  async function deriveKey(password, salt, usage) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password.normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", hash: "SHA-256", salt, iterations: ITERATIONS },
+      base,
+      { name: "AES-GCM", length: 256 },
+      false,
+      [usage]
+    );
+  }
+
+  async function encryptShare(data, password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(password, salt, "encrypt");
+    const sealed = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(data)));
+    return { v: 1, salt: toB64(salt), iv: toB64(iv), data: toB64(sealed) };
+  }
+
+  // 비밀번호가 틀리거나 파일이 바뀌면 예외
+  async function decryptShare(file, password) {
+    const key = await deriveKey(password, fromB64(file.salt), "decrypt");
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(file.iv) }, key, fromB64(file.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+
+  const passwordProblem = (pw) =>
+    pw.length < 8 ? "비밀번호는 8자 이상이어야 합니다." : /^\d+$/.test(pw) ? "숫자만으로 된 비밀번호는 쉽게 풀립니다. 글자를 섞어 주세요." : "";
+
+  root.MockApply = { parseMockRows, encryptShare, decryptShare, passwordProblem };
   if (typeof document === "undefined") return;
 
   const SHEETJS_URL = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
@@ -111,9 +150,13 @@
     </article>`;
   }
 
-  function render(data) {
+  let current = null; // 이 기기에서 불러온 파일의 내용 (공유 파일을 만들 때 사용)
+
+  function render(data, shared = false) {
+    current = shared ? null : data;
     const body = document.getElementById("mockBody");
     document.getElementById("mockClearBtn").hidden = !data;
+    document.getElementById("mockShareForm").hidden = !current;
     if (!data) {
       body.innerHTML = `<p class="mock-empty">모의지원 엑셀(.xlsx)을 불러오면 학과별 등수·내위치·판정이 표시됩니다.</p>`;
       return;
@@ -198,5 +241,59 @@
     }
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  function initShare() {
+    const form = document.getElementById("mockShareForm");
+    const message = document.getElementById("mockShareMessage");
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const [first, second] = [...form.querySelectorAll("input")].map((i) => i.value);
+      const problem = passwordProblem(first) || (first !== second ? "두 비밀번호가 다릅니다." : "");
+      if (problem || !current) {
+        message.textContent = problem;
+        return;
+      }
+      message.textContent = "암호화하는 중…";
+      const sealed = await encryptShare(current, first);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([JSON.stringify(sealed)], { type: "application/json" }));
+      link.download = SHARE_FILE;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+      form.reset();
+      message.textContent = `${SHARE_FILE} 파일을 내려받았습니다. 저장소에 올리면 가족이 볼 수 있습니다.`;
+    });
+  }
+
+  // 저장소에 공유 파일이 있으면 비밀번호 입력란을 보여준다
+  async function initUnlock() {
+    let file;
+    try {
+      const res = await fetch(SHARE_FILE, { cache: "no-store" });
+      if (!res.ok) return;
+      file = await res.json();
+    } catch {
+      return;
+    }
+    const form = document.getElementById("mockUnlockForm");
+    const message = document.getElementById("mockUnlockMessage");
+    form.hidden = false;
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      message.textContent = "확인하는 중…";
+      try {
+        render(await decryptShare(file, form.querySelector("input").value), true);
+        document.getElementById("mockClearBtn").hidden = true;
+        form.reset();
+        message.textContent = "";
+      } catch {
+        message.textContent = "비밀번호가 맞지 않습니다.";
+      }
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    init();
+    initShare();
+    initUnlock();
+  });
 })(typeof window === "undefined" ? globalThis : window);

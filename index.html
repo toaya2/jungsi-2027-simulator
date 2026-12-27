@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227b" />
+  <link rel="stylesheet" href="styles.css?v=20261227c" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -96,7 +96,18 @@
       </div>
       <div class="section-body">
         <p class="mock-error" id="mockError" role="alert"></p>
+        <form class="mock-form" id="mockUnlockForm" hidden>
+          <label>가족 비밀번호 <input type="password" class="search-input" autocomplete="current-password" required /></label>
+          <button type="submit" class="btn btn-primary">가족 공유 현황 보기</button>
+          <span class="mock-empty" id="mockUnlockMessage" role="status"></span>
+        </form>
         <div id="mockBody"></div>
+        <form class="mock-form" id="mockShareForm" hidden>
+          <label>가족 비밀번호 <input type="password" class="search-input" autocomplete="new-password" placeholder="8자 이상, 길수록 안전" required /></label>
+          <label>한 번 더 <input type="password" class="search-input" autocomplete="new-password" required /></label>
+          <button type="submit" class="btn">가족 공유 파일 만들기</button>
+          <span class="mock-empty" id="mockShareMessage" role="status"></span>
+        </form>
       </div>
     </section>
 
@@ -570,6 +581,6 @@
   <script src="editor.js?v=20261220a"></script>
   <script src="data.js?v=20261226a"></script>
   <script src="app.js?v=20261226a"></script>
-  <script src="mock.js?v=20261227a"></script>
+  <script src="mock.js?v=20261227b"></script>
 </body>
 </html>

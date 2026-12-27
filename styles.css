@@ -4644,5 +4644,8 @@ section[id] {
 .mock-history { margin: 8px 0 0; font-size: 12px; color: var(--text-secondary); }
 .mock-plans { list-style: none; margin: 16px 0 0; padding: 0; font-size: 13px; }
 .mock-plans li { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-light); }
+.mock-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 12px 0; }
+.mock-form[hidden], #mockClearBtn[hidden] { display: none; }
+.mock-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
 .mock-empty { color: var(--text-muted); font-size: 13px; margin: 0; }
 .mock-error { color: var(--risk-text); font-size: 13px; margin: 0; }
