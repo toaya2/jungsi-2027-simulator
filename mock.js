@@ -253,7 +253,7 @@
         return;
       }
       message.textContent = "암호화하는 중…";
-      const sealed = await encryptShare(current, first);
+      const sealed = await encryptShare({ ...current, admission: root.AdmissionShare?.export() || null }, first);
       const link = document.createElement("a");
       link.href = URL.createObjectURL(new Blob([JSON.stringify(sealed)], { type: "application/json" }));
       link.download = SHARE_FILE;
@@ -281,7 +281,9 @@
       event.preventDefault();
       message.textContent = "확인하는 중…";
       try {
-        render(await decryptShare(file, form.querySelector("input").value), true);
+        const shared = await decryptShare(file, form.querySelector("input").value);
+        if (shared.admission) root.AdmissionShare?.apply(shared.admission);
+        render(shared, true);
         document.getElementById("mockClearBtn").hidden = true;
         form.reset();
         message.textContent = "";

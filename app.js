@@ -2864,19 +2864,36 @@
     }
   }
 
+  // 지금 화면의 분석표를 저장·공유용으로 묶는다
+  function buildCompactDataset(fileName) {
+    const selectedSet = new Set(UNIVERSITY_ORDER);
+    return {
+      fileName,
+      snapshotDate: DATA_META.snapshotDate,
+      snapshotLabel: DATA_META.snapshotLabel,
+      totalApplicants: DATA_META.totalApplicants,
+      selectedUnivs: UNIVERSITY_ORDER.slice(),
+      admitRecords: ALL_ADMIT_POOL.filter((r) => selectedSet.has(r.shortUniv)),
+      excludedRecords: ALL_EXCLUDED_POOL.filter((r) => selectedSet.has(r.shortUniv))
+    };
+  }
+
+  // 가족 공유(mock.js): 암호화 파일에 분석표를 담고, 비밀번호가 맞으면 저장 없이 화면에만 적용한다
+  window.AdmissionShare = {
+    export() {
+      const data = buildCompactDataset(uploadedFileMeta ? uploadedFileMeta.fileName : "가족 공유");
+      return data.admitRecords.length ? data : null;
+    },
+    apply(payload) {
+      applyRuntimeDataset({ ...payload, isFullPool: false });
+      refreshAllForDataset(true);
+    }
+  };
+
   function persistUploadedSelectionCompact() {
     if (!uploadedFileMeta) return;
     try {
-      const selectedSet = new Set(UNIVERSITY_ORDER);
-      const compactPayload = {
-        fileName: uploadedFileMeta.fileName,
-        snapshotDate: DATA_META.snapshotDate,
-        snapshotLabel: DATA_META.snapshotLabel,
-        totalApplicants: DATA_META.totalApplicants,
-        selectedUnivs: UNIVERSITY_ORDER.slice(),
-        admitRecords: ALL_ADMIT_POOL.filter((r) => selectedSet.has(r.shortUniv)),
-        excludedRecords: ALL_EXCLUDED_POOL.filter((r) => selectedSet.has(r.shortUniv))
-      };
+      const compactPayload = buildCompactDataset(uploadedFileMeta.fileName);
       localStorage.setItem(STORAGE_KEY_UPLOADED_DATA, JSON.stringify(compactPayload));
     } catch {
       // ignore storage quota errors
