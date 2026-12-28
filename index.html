@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261227f" />
+  <link rel="stylesheet" href="styles.css?v=20261228b" />
 </head>
 <body>
   <!-- ================= HERO HEADER ================= -->
@@ -34,12 +34,24 @@
         <div>
           <h1 class="hero-title">2027학년도 정시 전략</h1>
           <p class="hero-status-line">
-            상단 <strong>고속성장 엑셀 업로드</strong>로 내 성적을 불러오세요. 파일은 서버로 전송되지 않고 이 브라우저에만 저장됩니다.
+            수험생은 <strong>고속성장 엑셀 업로드</strong>로, 가족은 <strong>공유 비밀번호</strong>로 바로 확인할 수 있습니다. 모든 데이터는 이 브라우저에만 저장됩니다.
           </p>
         </div>
       </div>
     </div>
   </header>
+
+  <!-- 데스크톱 스티키 섹션 네비게이션 -->
+  <nav class="desktop-sticky-nav" id="desktopStickyNav" aria-label="섹션 빠른 이동">
+    <div class="container desktop-sticky-nav-inner">
+      <a href="#mock" data-section="mock">모의지원 현황</a>
+      <a href="#simulator" class="requires-data" data-section="simulator">원서 포트폴리오</a>
+      <a href="#insights" class="requires-data" data-section="insights">Top 5 &amp; 분포</a>
+      <a href="#explorer" class="requires-data" data-section="explorer">대학/학과별</a>
+      <a href="#strategy" class="requires-data" data-section="strategy">군별 전략</a>
+      <a href="#schedule" data-section="schedule">입시일정</a>
+    </div>
+  </nav>
 
   <main class="container main-content">
     <!-- 자료 스냅샷 기준일 vs 브라우저 일정 기준일 분리 안내 + 런타임 데이터 검증 경고 -->
@@ -58,18 +70,38 @@
         <span class="context-meta-item">
           <span class="context-meta-label is-upload">업로드 적용 중</span>
           <strong id="uploadedFileName"></strong>
+          <button type="button" class="btn-replace-upload" id="btnReplaceUploadedData">파일 교체</button>
           <button type="button" class="btn-reset-upload" id="btnResetUploadedData">데이터 삭제</button>
         </span>
       </span>
+      <button type="button" class="btn-mobile-upload" id="btnMobileExcelUpload">고속성장 엑셀 불러오기</button>
     </div>
 
     <div class="data-validation-banner" id="dataValidationBanner" role="alert" hidden></div>
+    <div class="upload-error-banner" id="uploadErrorBanner" role="alert" hidden>
+      <div class="upload-error-content">
+        <strong class="upload-error-title">엑셀 파일을 불러오지 못했습니다</strong>
+        <p class="upload-error-msg" id="uploadErrorMessage"></p>
+      </div>
+      <button type="button" class="btn btn-sm" id="btnCloseUploadError">닫기</button>
+    </div>
 
-    <!-- ================= 데이터 불러오기 전 안내 ================= -->
+    <!-- ================= 데이터 불러오기 전 안내 (2-카드 역할 분기) ================= -->
     <section class="section-card data-empty" id="dataEmpty" aria-label="성적 데이터 불러오기">
-      <h2 class="section-title">내 성적을 먼저 불러오세요</h2>
-      <p>가족은 아래 모의지원 현황에서 가족 비밀번호를 입력하면 됩니다. 직접 불러오려면 성적을 입력해 저장한 고속성장분석기(.xlsb) 파일을 선택하면 원서 조합·학과 리스트·전략이 표시됩니다.<br>파일은 서버로 전송되지 않고, 분석 결과는 이 브라우저에만 저장됩니다.</p>
-      <button type="button" class="btn btn-primary" id="btnEmptyUpload">엑셀 파일 선택</button>
+      <h2 class="section-title">어떻게 시작하시겠어요?</h2>
+      <p class="data-empty-sub">모든 파일과 분석 결과는 서버로 전송되지 않고 이 브라우저에만 안전하게 저장됩니다.</p>
+      <div class="onboarding-cards">
+        <div class="onboarding-card">
+          <h3 class="onboarding-card-title">수험생 · 내 성적 엑셀로 분석</h3>
+          <p class="onboarding-card-desc">성적을 입력해 저장한 고속성장분석기(<code>.xlsb</code>) 파일을 불러오면 3장 원서 조합·학과 리스트·전략이 바로 표시됩니다.</p>
+          <button type="button" class="btn btn-primary" id="btnEmptyUpload">고속성장 엑셀 선택</button>
+        </div>
+        <div class="onboarding-card">
+          <h3 class="onboarding-card-title">가족 · 공유 비밀번호로 보기</h3>
+          <p class="onboarding-card-desc">수험생이 공유해 둔 가족 비밀번호가 있다면 아래 모의지원 현황에서 비밀번호만 입력해 현황을 확인할 수 있습니다.</p>
+          <button type="button" class="btn" id="btnJumpToFamilyUnlock">가족 비밀번호 입력하기</button>
+        </div>
+      </div>
     </section>
 
     <!-- ================= 희망대학 선택 바 ================= -->
@@ -174,14 +206,14 @@
           </div>
           <div class="top5-controls">
             <div class="mini-tabs" id="top5ModeTabs" role="tablist" aria-label="Top 5 정렬 기준">
-              <button type="button" class="mini-tab active" data-mode="margin">적정 여유폭</button>
-              <button type="button" class="mini-tab" data-mode="prob">합격확률</button>
-              <button type="button" class="mini-tab" data-mode="rank">반영비율 유리</button>
+              <button type="button" class="mini-tab active" role="tab" aria-selected="true" data-mode="margin">적정 여유폭</button>
+              <button type="button" class="mini-tab" role="tab" aria-selected="false" data-mode="prob">합격확률</button>
+              <button type="button" class="mini-tab" role="tab" aria-selected="false" data-mode="rank">반영비율 유리</button>
             </div>
             <div class="mini-tabs" id="top5Tabs" role="tablist" aria-label="모집군 선택">
-              <button type="button" class="mini-tab active" data-group="가">가군</button>
-              <button type="button" class="mini-tab" data-group="나">나군</button>
-              <button type="button" class="mini-tab" data-group="다">다군</button>
+              <button type="button" class="mini-tab active" role="tab" aria-selected="true" data-group="가">가군</button>
+              <button type="button" class="mini-tab" role="tab" aria-selected="false" data-group="나">나군</button>
+              <button type="button" class="mini-tab" role="tab" aria-selected="false" data-group="다">다군</button>
             </div>
           </div>
         </div>
@@ -245,19 +277,38 @@
           </div>
         </div>
 
-        <div class="chip-filters">
-          <div class="chip-group" id="univFilterChips">
-            <span class="chip-group-label">대학</span>
+        <details class="filter-drawer" id="explorerFilterDrawer">
+          <summary class="filter-drawer-summary">
+            <span>세부 필터 (대학 · 분석 구간)</span>
+            <span class="filter-active-badge" id="activeFilterBadge" hidden></span>
+          </summary>
+          <div class="chip-filters">
+            <div class="chip-group" id="univFilterChips">
+              <span class="chip-group-label">대학</span>
+            </div>
+            <div class="chip-group" id="statusFilterChips">
+              <span class="chip-group-label">분석 구간</span>
+            </div>
           </div>
-          <div class="chip-group" id="statusFilterChips">
-            <span class="chip-group-label">분석 구간</span>
-          </div>
-        </div>
+        </details>
       </div>
 
       <div class="table-meta-bar">
         <span id="tableCountInfo"></span>
-        <span>※ <strong class="num" data-bind="snapshotLabel"></strong> 분석표 스냅샷 · <strong>판정=대학별 환산점수</strong> / <strong>누백·전국등수=전체 <span data-bind="totalApplicants"></span>명 중 상대 위치</strong></span>
+        <div class="table-meta-right">
+          <span>※ <strong class="num" data-bind="snapshotLabel"></strong> 분석표 · <strong>판정=환산점수</strong> / <strong>누백·등수=전체 <span data-bind="totalApplicants"></span>명 상대 위치</strong></span>
+          <details class="glossary-popover" id="glossaryPopover">
+            <summary class="glossary-trigger">? 용어 설명</summary>
+            <div class="glossary-panel">
+              <dl class="glossary-list">
+                <div><dt>누백 (누적백분위)</dt><dd>전체 응시자 중 내 환산점수의 상위 비율(%)입니다. 낮을수록 해당 대학 반영비율이 나에게 유리합니다.</dd></div>
+                <div><dt>등수 여유</dt><dd>적정선 예상 등수 대비 내 등수가 얼마나 앞서는지(%) 보여주는 상대 위치 지표입니다.</dd></div>
+                <div><dt>추정 확률 Φ(z)</dt><dd>적정(80%)·예상(50%)·소신(20%) 기준점을 정규분포로 보간한 참고치입니다. 실시간 경쟁률은 미반영됩니다.</dd></div>
+                <div><dt>추합끝 · 분석수</dt><dd>진학사 모의지원에서 추가합격까지 포함한 최종 합격 예상 등수(추합끝)와 표본 인원(분석수)입니다.</dd></div>
+              </dl>
+            </div>
+          </details>
+        </div>
       </div>
 
       <details class="method-disclosure" id="methodDisclosure">
@@ -355,8 +406,8 @@
               <div class="sched-toolbar">
                 <div class="sched-toolbar-left">
                   <div class="mini-tabs" role="tablist" aria-label="일정 보기 모드">
-                    <button type="button" id="schedModeCalBtn" class="mini-tab active">월간 캘린더</button>
-                    <button type="button" id="schedModeTimeBtn" class="mini-tab">전체 타임라인</button>
+                    <button type="button" id="schedModeCalBtn" class="mini-tab active" role="tab" aria-selected="true">월간 캘린더</button>
+                    <button type="button" id="schedModeTimeBtn" class="mini-tab" role="tab" aria-selected="false">전체 타임라인</button>
                   </div>
 
                   <div id="schedMonthNavGroup" class="sched-month-nav">
@@ -547,30 +598,50 @@
     </div>
   </div>
 
+  <!-- ================= CONFIRMATION DIALOG ================= -->
+  <div class="modal-backdrop" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmModalTitle" aria-describedby="confirmModalMessage">
+    <div class="modal-panel confirm-modal-panel">
+      <div class="modal-head">
+        <h3 id="confirmModalTitle" style="margin: 0; font-size: 17px; font-weight: 800;">작업 확인</h3>
+        <button type="button" class="modal-close" id="confirmModalClose" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalMessage" class="confirm-modal-message"></p>
+      </div>
+      <div class="modal-foot">
+        <span></span>
+        <div style="display: flex; gap: 8px;">
+          <button type="button" class="btn" id="confirmModalCancel">취소</button>
+          <button type="button" class="btn btn-danger" id="confirmModalOk">삭제</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- ================= MOBILE BOTTOM NAVIGATION ================= -->
   <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="모바일 하단 메뉴">
-    <a href="#simulator" class="mob-nav-item active" data-section="simulator">
+    <a href="#mock" class="mob-nav-item active" data-section="mock">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+      </svg>
+      <span>모의지원</span>
+    </a>
+    <a href="#simulator" class="mob-nav-item requires-data" data-section="simulator">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" /><line x1="15" y1="4" x2="15" y2="20" />
       </svg>
       <span>포트폴리오</span>
     </a>
-    <a href="#insights" class="mob-nav-item" data-section="insights">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" />
-      </svg>
-      <span>Top 5</span>
-    </a>
-    <a href="#explorer" class="mob-nav-item" data-section="explorer">
+    <a href="#explorer" class="mob-nav-item requires-data" data-section="explorer">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
       </svg>
       <span>학과탐색</span>
     </a>
-    <a href="#strategy" class="mob-nav-item" data-section="strategy">
+    <a href="#strategy" class="mob-nav-item requires-data" data-section="strategy">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="10" /><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
       </svg>
@@ -587,7 +658,7 @@
   <!-- 화면 편집 모드(?edit=1): app.js가 화면을 그리기 전 원본을 보관해야 하므로 data.js·app.js보다 먼저 로드 -->
   <script src="editor.js?v=20261220a"></script>
   <script src="data.js?v=20261227f"></script>
-  <script src="app.js?v=20261227f"></script>
-  <script src="mock.js?v=20261227f"></script>
+  <script src="app.js?v=20261228b"></script>
+  <script src="mock.js?v=20261228a"></script>
 </body>
 </html>

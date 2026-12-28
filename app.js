@@ -405,12 +405,116 @@
   }
 
   let toastTimer = null;
-  function showToast(msg) {
+  function showToast(msg, options = null) {
     const el = document.getElementById("toast");
-    el.textContent = msg;
+    if (!el) return;
+    el.innerHTML = "";
+    const textSpan = document.createElement("span");
+    textSpan.textContent = msg;
+    el.appendChild(textSpan);
+
+    const duration = options && options.duration ? options.duration : options && options.actionLabel ? 5000 : 2400;
+    if (options && options.actionLabel && typeof options.onAction === "function") {
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.className = "toast-action";
+      actionBtn.textContent = options.actionLabel;
+      actionBtn.addEventListener("click", () => {
+        clearTimeout(toastTimer);
+        el.classList.remove("show");
+        options.onAction();
+      });
+      el.appendChild(actionBtn);
+    }
+
     el.classList.add("show");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+    toastTimer = setTimeout(() => el.classList.remove("show"), duration);
+  }
+
+  const MODAL_FOCUS_SELECTOR =
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const modalFocusState = new WeakMap();
+
+  function openModalFocus(modal, preferredEl = null) {
+    if (!modal) return;
+    const prevFocus = document.activeElement;
+    const onKeyDown = (e) => {
+      if (e.key !== "Tab") return;
+      const focusables = Array.from(modal.querySelectorAll(MODAL_FOCUS_SELECTOR)).filter(
+        (el) => el.offsetParent !== null
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    const existing = modalFocusState.get(modal);
+    if (existing) modal.removeEventListener("keydown", existing.onKeyDown);
+    modalFocusState.set(modal, { prevFocus, onKeyDown });
+    modal.addEventListener("keydown", onKeyDown);
+    requestAnimationFrame(() => {
+      const target =
+        preferredEl && preferredEl.offsetParent !== null
+          ? preferredEl
+          : modal.querySelector(MODAL_FOCUS_SELECTOR);
+      target?.focus();
+    });
+  }
+
+  function closeModalFocus(modal) {
+    if (!modal) return;
+    const saved = modalFocusState.get(modal);
+    if (!saved) return;
+    modal.removeEventListener("keydown", saved.onKeyDown);
+    modalFocusState.delete(modal);
+    if (saved.prevFocus && typeof saved.prevFocus.focus === "function" && document.contains(saved.prevFocus)) {
+      saved.prevFocus.focus();
+    }
+  }
+
+  let confirmResolver = null;
+  function closeConfirmModal(result) {
+    const modal = document.getElementById("confirmModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    modal.classList.remove("open");
+    closeModalFocus(modal);
+    const resolve = confirmResolver;
+    confirmResolver = null;
+    if (resolve) resolve(Boolean(result));
+  }
+
+  function openConfirmModal({ title = "작업 확인", message = "", confirmLabel = "삭제" } = {}) {
+    const modal = document.getElementById("confirmModal");
+    if (!modal) return Promise.resolve(true);
+    document.getElementById("confirmModalTitle").textContent = title;
+    document.getElementById("confirmModalMessage").textContent = message;
+    const okBtn = document.getElementById("confirmModalOk");
+    okBtn.textContent = confirmLabel;
+    modal.classList.add("open");
+    openModalFocus(modal, document.getElementById("confirmModalCancel"));
+    return new Promise((resolve) => {
+      confirmResolver = resolve;
+    });
+  }
+  window.JungsiConfirm = openConfirmModal;
+
+  function makeKeyboardActivatable(el, onActivate, { asButton = true } = {}) {
+    if (!el) return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+    if (asButton && !el.hasAttribute("role")) el.setAttribute("role", "button");
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== el && e.target.closest("button, a, input, select, textarea")) return;
+      e.preventDefault();
+      onActivate(e);
+    });
   }
 
   // ================= KPI STRIP =================
@@ -1170,13 +1274,15 @@
     }).join("");
 
     wrap.querySelectorAll("[data-filter-univ]").forEach((row) => {
-      row.addEventListener("click", () => {
+      const activate = () => {
         state.filters.univ = row.dataset.filterUniv;
         state.filters.group = "ALL";
         state.filters.tier = "ALL";
         renderAllExplorer();
         document.getElementById("explorer").scrollIntoView({ behavior: "smooth", block: "start" });
-      });
+      };
+      row.addEventListener("click", activate);
+      makeKeyboardActivatable(row, activate);
     });
 
     const hintEl = document.getElementById("univBarHint");
@@ -1363,8 +1469,9 @@
     groupTabsEl.innerHTML = groups
       .map((g) => {
         const cnt = g.key === "ALL" ? ADMISSION_DATA.length : ADMISSION_DATA.filter((d) => d.group === g.key).length;
+        const isActive = state.filters.group === g.key;
         return `
-          <button type="button" class="group-tab ${state.filters.group === g.key ? "active" : ""}" data-group-tab="${g.key}">
+          <button type="button" class="group-tab ${isActive ? "active" : ""}" role="tab" aria-selected="${isActive ? "true" : "false"}" data-group-tab="${g.key}">
             ${g.label}<span class="tab-count num">${cnt}</span>
           </button>
         `;
@@ -1426,6 +1533,13 @@
         renderAllExplorer();
       });
     });
+
+    const activeExtraCount = (state.filters.univ !== "ALL" ? 1 : 0) + (state.filters.tier !== "ALL" ? 1 : 0);
+    const activeBadge = document.getElementById("activeFilterBadge");
+    if (activeBadge) {
+      activeBadge.hidden = activeExtraCount === 0;
+      activeBadge.textContent = activeExtraCount > 0 ? `${activeExtraCount}개 적용` : "";
+    }
   }
 
   function getFilteredRows() {
@@ -1485,17 +1599,22 @@
       tbody.innerHTML = `
         <tr>
           <td colspan="8" class="empty-state">
-            조건에 맞는 모집단위가 없습니다. 검색어나 필터를 초기화해 보세요.
+            <div>조건에 맞는 모집단위가 없습니다. 검색어나 필터를 초기화해 보세요.</div>
+            <button type="button" class="btn btn-sm btn-primary empty-state-cta" data-empty-reset>필터 초기화</button>
           </td>
         </tr>
       `;
       if (mobileList) {
         mobileList.innerHTML = `
           <div class="empty-state">
-            조건에 맞는 모집단위가 없습니다.<br />검색어나 필터를 초기화해 보세요.
+            <div>조건에 맞는 모집단위가 없습니다.<br />검색어나 필터를 초기화해 보세요.</div>
+            <button type="button" class="btn btn-sm btn-primary empty-state-cta" data-empty-reset>필터 초기화</button>
           </div>
         `;
       }
+      document.querySelectorAll("[data-empty-reset]").forEach((btn) => {
+        btn.addEventListener("click", () => document.getElementById("btnResetFilters")?.click());
+      });
       return;
     }
 
@@ -1613,7 +1732,9 @@
       });
 
       mobileList.querySelectorAll(".dept-mobile-card[data-row-id]").forEach((card) => {
-        card.addEventListener("click", () => openDetailModal(card.dataset.rowId));
+        const open = () => openDetailModal(card.dataset.rowId);
+        card.addEventListener("click", open);
+        makeKeyboardActivatable(card, open);
       });
     }
 
@@ -1626,7 +1747,9 @@
     });
 
     tbody.querySelectorAll("tr[data-row-id]").forEach((tr) => {
-      tr.addEventListener("click", () => openDetailModal(tr.dataset.rowId));
+      const open = () => openDetailModal(tr.dataset.rowId);
+      tr.addEventListener("click", open);
+      makeKeyboardActivatable(tr, open, { asButton: false });
     });
   }
 
@@ -1903,22 +2026,43 @@
     }
 
     modal.classList.add("open");
+    openModalFocus(modal, document.getElementById("btnCloseModal"));
   }
 
   function closeDetailModal() {
     state.modalDeptId = null;
-    document.getElementById("detailModal").classList.remove("open");
+    const modal = document.getElementById("detailModal");
+    if (!modal || !modal.classList.contains("open")) return;
+    modal.classList.remove("open");
+    closeModalFocus(modal);
   }
 
   // ================= EVENT BINDING & BOOT =================
   function bindEvents() {
     document.getElementById("btnClearPortfolio").addEventListener("click", () => {
+      const prevPortfolio = { ...state.portfolio };
+      const prevPresetId = state.activePresetId;
+      if (!prevPortfolio["가"] && !prevPortfolio["나"] && !prevPortfolio["다"]) {
+        showToast("이미 모든 원서 슬롯이 비어 있습니다.");
+        return;
+      }
       state.portfolio = { "가": null, "나": null, "다": null };
       state.activePresetId = null;
       renderPortfolio();
       renderTable();
       renderTop5();
-      showToast("가·나·다군 원서 슬롯을 모두 비웠습니다.");
+      showToast("가·나·다군 원서 슬롯을 모두 비웠습니다.", {
+        actionLabel: "되돌리기",
+        duration: 5000,
+        onAction: () => {
+          state.portfolio = prevPortfolio;
+          state.activePresetId = prevPresetId;
+          renderPortfolio();
+          renderTable();
+          renderTop5();
+          showToast("원서 조합을 복구했습니다.");
+        }
+      });
     });
 
     document.getElementById("btnSaveCombo").addEventListener("click", () => {
@@ -1941,8 +2085,12 @@
 
     document.querySelectorAll("#top5Tabs .mini-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#top5Tabs .mini-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll("#top5Tabs .mini-tab").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-selected", "false");
+        });
         btn.classList.add("active");
+        btn.setAttribute("aria-selected", "true");
         state.top5Group = btn.dataset.group;
         renderTop5();
       });
@@ -1950,11 +2098,29 @@
 
     document.querySelectorAll("#top5ModeTabs .mini-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
-        document.querySelectorAll("#top5ModeTabs .mini-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll("#top5ModeTabs .mini-tab").forEach((b) => {
+          b.classList.remove("active");
+          b.setAttribute("aria-selected", "false");
+        });
         btn.classList.add("active");
+        btn.setAttribute("aria-selected", "true");
         state.top5Mode = btn.dataset.mode;
         renderTop5();
       });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const tab = e.target.closest('[role="tab"]');
+      const list = tab?.closest('[role="tablist"]');
+      if (!tab || !list) return;
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]'));
+      const idx = tabs.indexOf(tab);
+      if (idx === -1) return;
+      e.preventDefault();
+      const next = tabs[(idx + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
     });
 
     const debouncedSearch = debounce((val) => {
@@ -2068,12 +2234,23 @@
       showToast("필터를 초기화했습니다.");
     });
 
+    document.getElementById("confirmModalCancel")?.addEventListener("click", () => closeConfirmModal(false));
+    document.getElementById("confirmModalClose")?.addEventListener("click", () => closeConfirmModal(false));
+    document.getElementById("confirmModalOk")?.addEventListener("click", () => closeConfirmModal(true));
+    document.getElementById("confirmModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "confirmModal") closeConfirmModal(false);
+    });
+
     document.getElementById("btnCloseModal").addEventListener("click", closeDetailModal);
     document.getElementById("detailModal").addEventListener("click", (e) => {
       if (e.target.id === "detailModal") closeDetailModal();
     });
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
+        if (confirmResolver) {
+          closeConfirmModal(false);
+          return;
+        }
         if (state.modalDeptId) closeDetailModal();
         closeSchedModal();
         closeUnivPickerModal();
@@ -2347,7 +2524,9 @@
 
     if (mode === "calendar") {
       calBtn.classList.add("active");
+      calBtn.setAttribute("aria-selected", "true");
       timeBtn.classList.remove("active");
+      timeBtn.setAttribute("aria-selected", "false");
       monthNav.style.display = "flex";
       calWrap.style.display = "block";
       timeWrap.style.display = "none";
@@ -2355,7 +2534,9 @@
       renderSchedCalendar();
     } else {
       timeBtn.classList.add("active");
+      timeBtn.setAttribute("aria-selected", "true");
       calBtn.classList.remove("active");
+      calBtn.setAttribute("aria-selected", "false");
       monthNav.style.display = "none";
       calWrap.style.display = "none";
       timeWrap.style.display = "flex";
@@ -2430,7 +2611,9 @@
     const grid = document.getElementById("schedCalendarGrid");
     grid.innerHTML = html;
     grid.querySelectorAll("[data-sched-date]").forEach((cell) => {
-      cell.addEventListener("click", () => selectSchedDate(cell.dataset.schedDate));
+      const select = () => selectSchedDate(cell.dataset.schedDate);
+      cell.addEventListener("click", select);
+      makeKeyboardActivatable(cell, select);
     });
   }
 
@@ -2523,7 +2706,9 @@
     wrap.innerHTML = html;
 
     wrap.querySelectorAll("[data-tl-date]").forEach((row) => {
-      row.addEventListener("click", () => selectSchedDate(row.dataset.tlDate));
+      const select = () => selectSchedDate(row.dataset.tlDate);
+      row.addEventListener("click", select);
+      makeKeyboardActivatable(row, select);
     });
   }
 
@@ -2575,24 +2760,47 @@
 
     container.querySelectorAll("[data-del-event]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        schedState.events = schedState.events.filter((e) => e.id !== btn.dataset.delEvent);
+        const delId = btn.dataset.delEvent;
+        const delIdx = schedState.events.findIndex((e) => e.id === delId);
+        if (delIdx === -1) return;
+        const removed = schedState.events[delIdx];
+        schedState.events = schedState.events.filter((e) => e.id !== delId);
         saveJsonStorage(STORAGE_KEY_SCHED_EVENTS, schedState.events);
         if (schedState.viewMode === "calendar") renderSchedCalendar();
         else renderSchedTimeline();
         renderSchedSelectedPanel();
-        showToast("일정이 삭제되었습니다.");
+        showToast("일정이 삭제되었습니다.", {
+          actionLabel: "되돌리기",
+          duration: 5000,
+          onAction: () => {
+            if (!schedState.events.some((e) => e.id === removed.id)) {
+              const next = schedState.events.slice();
+              next.splice(Math.min(delIdx, next.length), 0, removed);
+              schedState.events = next;
+              saveJsonStorage(STORAGE_KEY_SCHED_EVENTS, schedState.events);
+              if (schedState.viewMode === "calendar") renderSchedCalendar();
+              else renderSchedTimeline();
+              renderSchedSelectedPanel();
+              showToast("삭제된 일정을 복구했습니다.");
+            }
+          }
+        });
       });
     });
   }
 
   function openSchedModal() {
+    const modal = document.getElementById("schedEventModal");
     document.getElementById("schedEventDateInput").value = schedState.selectedDate;
-    document.getElementById("schedEventModal").classList.add("open");
+    modal.classList.add("open");
+    openModalFocus(modal, document.getElementById("schedEventTitleInput"));
   }
 
   function closeSchedModal() {
     const modal = document.getElementById("schedEventModal");
-    if (modal) modal.classList.remove("open");
+    if (!modal || !modal.classList.contains("open")) return;
+    modal.classList.remove("open");
+    closeModalFocus(modal);
   }
 
   function bindScheduleEvents() {
@@ -2703,27 +2911,34 @@
   }
 
   function initMobileBottomNav() {
-    const nav = document.getElementById("mobileBottomNav");
-    if (!nav) return;
-    const links = Array.from(nav.querySelectorAll(".mob-nav-item"));
-    const sections = links
-      .map((a) => document.getElementById(a.dataset.section))
-      .filter(Boolean);
+    const mobLinks = Array.from(document.querySelectorAll("#mobileBottomNav .mob-nav-item"));
+    const desktopLinks = Array.from(document.querySelectorAll("#desktopStickyNav a[data-section]"));
+    const allLinks = [...mobLinks, ...desktopLinks];
+    if (allLinks.length === 0) return;
+
+    const sectionIds = Array.from(new Set(allLinks.map((a) => a.dataset.section).filter(Boolean)));
+    const sections = sectionIds.map((id) => document.getElementById(id)).filter(Boolean);
 
     const setActive = (id) => {
-      links.forEach((a) => a.classList.toggle("active", a.dataset.section === id));
+      mobLinks.forEach((a) => a.classList.toggle("active", a.dataset.section === id));
+      desktopLinks.forEach((a) => {
+        if (a.dataset.section === id) a.setAttribute("aria-current", "location");
+        else a.removeAttribute("aria-current");
+      });
     };
 
-    links.forEach((a) => {
+    allLinks.forEach((a) => {
       a.addEventListener("click", () => setActive(a.dataset.section));
     });
 
     let ticking = false;
     const updateActiveOnScroll = () => {
       ticking = false;
+      const visibleSections = sections.filter((sec) => sec.offsetParent !== null);
+      if (visibleSections.length === 0) return;
       const anchorY = window.innerHeight * 0.32;
-      let currentId = sections[0]?.id;
-      for (const sec of sections) {
+      let currentId = visibleSections[0].id;
+      for (const sec of visibleSections) {
         if (sec.getBoundingClientRect().top <= anchorY) {
           currentId = sec.id;
         }
@@ -3244,11 +3459,14 @@
     renderUnivPickerPresets();
     renderUnivPickerGrid();
     modal.classList.add("open");
+    openModalFocus(modal, document.getElementById("univPickerSearch"));
   }
 
   function closeUnivPickerModal() {
     const modal = document.getElementById("univPickerModal");
-    if (modal) modal.classList.remove("open");
+    if (!modal || !modal.classList.contains("open")) return;
+    modal.classList.remove("open");
+    closeModalFocus(modal);
   }
 
   function bindUnivPickerEvents() {
@@ -3381,6 +3599,18 @@
     const resetBtn = document.getElementById("btnResetUploadedData");
 
     document.getElementById("btnEmptyUpload")?.addEventListener("click", () => uploadBtn?.click());
+    document.getElementById("btnMobileExcelUpload")?.addEventListener("click", () => uploadBtn?.click());
+    document.getElementById("btnReplaceUploadedData")?.addEventListener("click", () => uploadBtn?.click());
+    document.getElementById("btnJumpToFamilyUnlock")?.addEventListener("click", () => {
+      document.getElementById("mock")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      document.querySelector("#mockUnlockForm input")?.focus({ preventScroll: true });
+    });
+
+    const errorBanner = document.getElementById("uploadErrorBanner");
+    const errorMsgEl = document.getElementById("uploadErrorMessage");
+    document.getElementById("btnCloseUploadError")?.addEventListener("click", () => {
+      if (errorBanner) errorBanner.hidden = true;
+    });
 
     if (uploadBtn && uploadInput) {
       uploadBtn.addEventListener("click", () => uploadInput.click());
@@ -3388,6 +3618,7 @@
         const file = e.target.files && e.target.files[0];
         uploadInput.value = "";
         if (!file) return;
+        if (errorBanner) errorBanner.hidden = true;
 
         const origLabel = uploadBtn.textContent;
         uploadBtn.disabled = true;
@@ -3415,7 +3646,13 @@
           );
         } catch (err) {
           console.error("[EXCEL_UPLOAD]", err);
-          showToast(err && err.message ? err.message : "엑셀 파일을 읽는 중 오류가 발생했습니다.");
+          const msg = err && err.message ? err.message : "엑셀 파일을 읽는 중 오류가 발생했습니다.";
+          if (errorBanner && errorMsgEl) {
+            errorMsgEl.textContent = `${msg} 고속성장분석기 원본(.xlsb/.xlsx) 파일인지와 시트 구성을 확인한 뒤 다시 시도해 주세요.`;
+            errorBanner.hidden = false;
+            errorBanner.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+          showToast(msg);
         } finally {
           uploadBtn.disabled = false;
           uploadBtn.textContent = origLabel;
@@ -3424,7 +3661,13 @@
     }
 
     if (resetBtn) {
-      resetBtn.addEventListener("click", () => {
+      resetBtn.addEventListener("click", async () => {
+        const ok = await openConfirmModal({
+          title: "업로드 데이터 삭제",
+          message: "이 브라우저에 저장된 고속성장 분석 데이터와 희망대학 선택을 삭제하시겠습니까? 다시 보려면 엑셀 파일을 재업로드해야 합니다.",
+          confirmLabel: "삭제"
+        });
+        if (!ok) return;
         try {
           localStorage.removeItem(STORAGE_KEY_UPLOADED_DATA);
           localStorage.removeItem(STORAGE_KEY_TARGET_UNIVS);
@@ -3443,7 +3686,7 @@
 
   // 데이터를 불러오기 전에는 숨겨진 구역의 메뉴를 누르면 비밀번호 입력란으로 안내합니다.
   function bindLockedNav() {
-    document.querySelectorAll(".hero-nav a, .mob-nav-item").forEach((link) => {
+    document.querySelectorAll(".hero-nav a, .desktop-sticky-nav a, .mob-nav-item").forEach((link) => {
       link.addEventListener("click", (event) => {
         const href = link.getAttribute("href");
         if (hasDataset() || href === "#mock" || href === "#schedule") return;

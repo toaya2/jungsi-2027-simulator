@@ -125,7 +125,9 @@
   const signed = (v) => (v === null ? "–" : `${v > 0 ? "+" : ""}${fmt(v)}`);
   const md = (date) => date.slice(5).replace("-", "/");
   const badge = (verdict) =>
-    verdict ? `<span class="status-badge ${TIER[verdict]}">${verdict}</span>` : "<span class=\"mock-empty\">미입력</span>";
+    verdict
+      ? `<span class="status-badge is-mock-tier ${TIER[verdict]}" title="진학사 모의지원 ‘등수 ÷ 추합끝’ 기준 판정 (고속성장 환산점수 구간과 별개)">진학사·${verdict}</span>`
+      : "<span class=\"mock-empty\">미입력</span>";
 
   function deptCard(d) {
     const l = d.latest;
@@ -175,7 +177,7 @@
       )
       .join("");
     body.innerHTML = `
-      <p class="section-desc">${dates.length ? `${md(dates[dates.length - 1])} 기준 · ` : ""}판정은 합격확률이 아니라 엑셀에 정해 둔 ‘등수 ÷ 추합끝’ 구분선입니다.</p>
+      <p class="section-desc">${dates.length ? `${md(dates[dates.length - 1])} 기준 · ` : ""}진학사(안정·적정·소신·상향)는 ‘등수 ÷ 추합끝’ 구분선 기준이며, 아래 고속성장(적정 80%↑ · 예상 50~79% · 소신 20~49%)과 별개 체계입니다.</p>
       <div class="mock-grid">${data.depts.map(deptCard).join("")}</div>
       ${plans ? `<ul class="mock-plans">${plans}</ul>` : ""}`;
   }
@@ -212,7 +214,16 @@
     const input = document.getElementById("mockFileInput");
     const error = document.getElementById("mockError");
     document.getElementById("mockUploadBtn").addEventListener("click", () => input.click());
-    document.getElementById("mockClearBtn").addEventListener("click", () => {
+    document.getElementById("mockClearBtn").addEventListener("click", async () => {
+      const ok =
+        typeof root.JungsiConfirm === "function"
+          ? await root.JungsiConfirm({
+              title: "모의지원 현황 지우기",
+              message: "이 브라우저에 저장된 진학사 모의지원 현황을 지우시겠습니까? 다시 보려면 엑셀을 재업로드하거나 가족 비밀번호를 입력해야 합니다.",
+              confirmLabel: "지우기"
+            })
+          : true;
+      if (!ok) return;
       try {
         localStorage.removeItem(STORAGE_KEY);
       } catch {
