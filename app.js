@@ -2468,7 +2468,9 @@
     const wrap = document.getElementById("univDeadlines");
     if (!wrap || typeof UNIV_APPLY_INFO === "undefined") return;
     const targetOrder = UNIVERSITY_ORDER.length ? UNIVERSITY_ORDER : DEFAULT_UNIVERSITY_ORDER;
-    const list = targetOrder.filter((u) => UNIV_APPLY_INFO[u]);
+    const list = targetOrder
+      .filter((u) => UNIV_APPLY_INFO[u])
+      .sort((a, b) => UNIV_APPLY_INFO[a].close.localeCompare(UNIV_APPLY_INFO[b].close));
     if (!list.length) {
       wrap.innerHTML = "";
       return;
