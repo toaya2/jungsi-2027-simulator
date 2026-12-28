@@ -2497,7 +2497,7 @@
       <div class="mock-matrix-wrap" tabindex="0" role="region" aria-label="희망대학별 마감과 변환표준점수 표">
         <table class="mock-matrix univ-deadline num"><thead><tr><th>대학</th><th>접수 마감</th><th>마지막 중간 경쟁률</th><th>최종 경쟁률</th><th>최초 등록 마감</th><th>추합 등록 마감</th><th>탐구 변환표준점수</th></tr></thead><tbody>${rows}</tbody></table>
       </div>
-      <p class="mock-note">경쟁률은 마감 3시간 전이 마지막 공개이고, 최종은 다음 날 오전 9시입니다. '분석표 이후'는 지금 분석표(${snap} 기준)보다 늦게 공개되어 점수와 지원선이 달라질 수 있다는 뜻입니다. 새 분석표가 나오면 올려 주세요. 2026.12.27 확인 내용이며 접수 전 입학처에서 다시 확인하세요.${list.some((u) => UNIV_APPLY_INFO[u].unofficial) ? " * 표시 대학의 일정은 모집요강 원문이 아닌 기사·입시정보 사이트 기준입니다." : ""}${missing.length ? ` ${escapeHtml(missing.join(", "))}의 일정은 아직 정리되지 않았습니다.` : ""}</p>`;
+      <p class="mock-note">경쟁률은 마감 3시간 전이 마지막 공개이고, 최종은 다음 날 오전 9시입니다. '분석표 이후'는 지금 분석표(${snap} 기준)보다 늦게 공개되어 점수와 지원선이 달라질 수 있다는 뜻입니다. 새 분석표가 나오면 올려 주세요. 2026.12.28 확인 내용이며 접수 전 입학처에서 다시 확인하세요.${list.some((u) => UNIV_APPLY_INFO[u].unofficial) ? " * 표시 대학의 일정은 모집요강 원문이 아닌 기사·입시정보 사이트 기준입니다." : ""}${missing.length ? ` ${escapeHtml(missing.join(", "))}의 일정은 아직 정리되지 않았습니다.` : ""}</p>`;
   }
 
   function jumpToSchedDate(dateStr) {
